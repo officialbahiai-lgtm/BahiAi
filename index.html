@@ -603,6 +603,13 @@
 .gc-ex{border:1px solid #e5c1bc;border-radius:5px;margin:10px 0;overflow:auto}.gc-ex.warn{border-color:#ecd9a0}
 @media(max-width:760px){.gw-wrap{flex-direction:column}.gw-left{width:auto;flex-direction:row;flex-wrap:wrap;gap:6px 18px}.gw-tip{display:none}.tv-grid{max-height:none}}
 @media print{.gw-ov,#gcOv,#tcOv{display:none!important}}
+
+body.pro-acct .navbtn[data-pro-hide]{display:none!important}
+.vn-lock{background:#e9edf2!important;cursor:not-allowed;color:#333}
+#tvNewPop{position:fixed;top:120px;right:150px;width:250px;background:#fff;border:2px solid #1e8449;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35);z-index:9700;padding:10px}
+#tvNewPop .np-h{display:flex;justify-content:space-between;align-items:center;color:#1e6b3a}#tvNewPop .np-h button{background:none;border:none;font-size:16px;cursor:pointer}
+#tvNewPop .np-n{font-weight:800;font-size:15px;margin:6px 0;word-break:break-word}#tvNewPop .np-b{width:100%;background:#1e8449;color:#fff;border:none;border-radius:5px;padding:9px;font-weight:700;cursor:pointer;font-size:14px}#tvNewPop .np-t{font-size:11.5px;color:#667;margin-top:6px}
+@media(max-width:899px){#tvNewPop{right:10px;left:10px;width:auto;top:70px}}
 </style>
 </head>
 <body>
@@ -1834,10 +1841,11 @@ function groupBarPaint_(main){
 try{ const jc = (new URLSearchParams(location.search).get('join') || '').trim().toUpperCase(); if(jc) localStorage.setItem('ssa_join', jc); }catch(e){}
 
 /* =====================  REGISTER (one tab with every register)  ===================== */
-const REGS_ = [['sale', '📒', 'Sale Register'], ['purchase', '📚', 'Purchase Register'], ['cn', '↩️', 'Credit Note Register'], ['dn', '↪️', 'Debit Note Register'], ['pay', '💸', 'Payment Register'], ['rcpt', '💵', 'Receipt Register'], ['jv', '📒', 'Journal Register'], ['contra', '🔁', 'Contra Register'], ['out', '⏳', 'Outstanding (bill-wise)']];
+const REGS_ = [['sale', '📒', 'Sale Register'], ['purchase', '📚', 'Purchase Register'], ['cn', '↩️', 'Credit Note Register'], ['dn', '↪️', 'Debit Note Register'], ['pay', '💸', 'Payment Register'], ['rcpt', '💵', 'Receipt Register'], ['jv', '📒', 'Journal Register'], ['contra', '🔁', 'Contra Register'], ['out', '⏳', 'Outstanding (bill-wise)'], ['ledger', '📖', 'Ledgers']];
 function openReg_(k){
   navCtx_ = 'reg';
-  if(['sale', 'purchase', 'cn', 'dn'].includes(k)){ currentTab = 'acct'; acctView = { sale:'sales', purchase:'purchases', cn:'cnotes', dn:'dnotes' }[k]; }
+  if(k === 'ledger'){ currentTab = 'acct'; acctView = 'ledger'; }
+  else if(['sale', 'purchase', 'cn', 'dn'].includes(k)){ currentTab = 'acct'; acctView = { sale:'sales', purchase:'purchases', cn:'cnotes', dn:'dnotes' }[k]; }
   else { currentTab = 'vouchers'; vchView = { pay:'payment', rcpt:'receipt', jv:'journal', contra:'contra', out:'out' }[k]; }
   render();
 }
@@ -1847,7 +1855,7 @@ function renderRegHub(main){
 }
 function regBarPaint_(main){
   if(navCtx_ !== 'reg' || (currentTab !== 'acct' && currentTab !== 'vouchers')) return;
-  const cur = currentTab === 'acct' ? { sales:'sale', purchases:'purchase', cnotes:'cn', dnotes:'dn' }[acctView] : { payment:'pay', receipt:'rcpt', journal:'jv', contra:'contra', out:'out' }[vchView];
+  const cur = currentTab === 'acct' ? { sales:'sale', purchases:'purchase', cnotes:'cn', dnotes:'dn', ledger:'ledger' }[acctView] : { payment:'pay', receipt:'rcpt', journal:'jv', contra:'contra', out:'out' }[vchView];
   const bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px 0;';
   bar.innerHTML = `<button class="btn-pill ghost" onclick="currentTab='regHub';render()">← Register</button>` + REGS_.map(r=>`<button class="btn-pill ${r[0] === cur ? '' : 'ghost'}" onclick="openReg_('${r[0]}')">${r[1]} ${r[2]}</button>`).join('');
   main.insertBefore(bar, main.firstChild);
@@ -7099,7 +7107,7 @@ function renderDashboard(main){
   const lastSync = lastSyncAt_ ? lastSyncAt_.toLocaleString('en-IN', { month:'short', day:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' }) : '—';
   const trendRows = cur.ord;
   main.innerHTML = `
-    <div class="dash-bar"><span>Last sync: ${lastSync}</span>${isOwnerUser_() ? '<button class="btn-pill alt" onclick="openBizProfile()">🏢 Alter Company</button>' : ''}<button class="btn-pill" onclick="dashRefresh_()">⟳ Refresh</button></div>
+    <div class="dash-bar">${canAccessTab('acctHub') ? `<button class="btn-pill ghost" id="proBtn" style="margin-right:auto;" onclick="proToggle_()">${proAcct_ ? '🟢 Use Easy Accounting' : '🏛️ Use Professional Accounting'}</button>` : ''}<span>Last sync: ${lastSync}</span>${isOwnerUser_() ? '<button class="btn-pill alt" onclick="openBizProfile()">🏢 Alter Company</button>' : ''}<button class="btn-pill" onclick="dashRefresh_()">⟳ Refresh</button></div>
     <div class="dash-hero">
       <div class="dash-head"><h2>Business Overview</h2>
         <select class="pill-select" onchange="dashPeriod=this.value;render()">${DASH_PERIODS.map(p=>`<option value="${p[0]}" ${p[0] === dashPeriod ? 'selected' : ''}>${p[1]}</option>`).join('')}</select></div>
@@ -7863,6 +7871,7 @@ function acctNumSave_(){
     if(pre.length + Math.max(String(st).length, dg) > 16){ msg.innerHTML = '<div class="msg err">Number is too long (maximum 16 characters in all).</div>'; return; }
     out[k] = { prefix:pre, start:st, digits:dg };
   }
+  out.__mode = (acctNumbering && acctNumbering.__mode) || {};
   acctNumbering = out;
   try{ localStorage.setItem('ssa_acctNumbering', JSON.stringify(out)); storageSet('acctNumbering', JSON.stringify(out)); }catch(e){}
   document.getElementById('numOv').remove(); render();
@@ -8136,10 +8145,12 @@ function renderStock(main){
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${seg('summary', '📦 Summary')}${seg('items', '🏷️ Items')}${seg('groups', '🗂️ Groups')}</div>
     <input placeholder="Search" value="${escapeHtml(stockQuery)}" oninput="stockQuery=this.value;clearTimeout(window._sq);window._sq=setTimeout(render,250)" style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;margin-bottom:10px;">${body}</div>`;
 }
-function stockGroupForm_(id){
+let sgAfter_ = null;
+function stockGroupForm_(id, cb){
+  sgAfter_ = cb || null;
   const g = id ? stockGroups.find(x=>x.id === id) : null;
   const ov = document.createElement('div'); ov.id = 'sgOv';
-  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;display:flex;align-items:center;justify-content:center;padding:12px;';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10100;display:flex;align-items:center;justify-content:center;padding:12px;';
   const inp = 'style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"';
   ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:420px;width:100%;padding:16px;"><h3 style="margin:0 0 10px;color:#0288D1;">${g ? 'Edit' : 'New'} stock group</h3>
     <label style="font-size:13px;font-weight:600;">Group name *</label><input id="sgN" value="${escapeHtml(g ? g.name : '')}" ${inp}>
@@ -8157,7 +8168,9 @@ function stockGroupSave_(id){
   if(g){ if(g.name !== n) stockItems.forEach(i=>{ if(i.group === g.name) i.group = n; }); g.name = n; }
   else { g = { id:uid(), name:n }; stockGroups.push(g); }
   g.hsn = h; g.gst = gv === '' ? '' : Number(gv);
-  stockSave_(); document.getElementById('sgOv').remove(); render();
+  stockSave_(); document.getElementById('sgOv').remove();
+  const cb = sgAfter_; sgAfter_ = null;
+  if(cb) cb(g); else render();
 }
 function stockAddGroup_(){
   const el = document.getElementById('sgName'), n = el ? el.value.trim() : ''; if(!n) return;
@@ -8221,12 +8234,13 @@ function stockForm_(id, afterSave, presetName){
   });
   document.getElementById('sfGroup').onchange = function(){
     if(this.value !== '__new') return;
-    const n = (prompt('New group name') || '').trim(); this.value = '';
-    if(!n) return;
-    if(!stockGroups.some(g=>g.name.toLowerCase() === n.toLowerCase())){ stockGroups.push({ id:uid(), name:n }); stockSave_(); }
-    const g = stockGroups.find(x=>x.name.toLowerCase() === n.toLowerCase());
-    this.innerHTML = '<option value="">— none —</option>' + stockGroups.map(x=>`<option value="${escapeHtml(x.name)}">${escapeHtml(x.name)}</option>`).join('') + '<option value="__new">＋ New group…</option>';
-    this.value = g.name;
+    const sel = this; this.value = '';
+    stockGroupForm_('', g=>{
+      sel.innerHTML = '<option value="">— none —</option>' + stockGroups.map(x=>`<option value="${escapeHtml(x.name)}">${escapeHtml(x.name)}</option>`).join('') + '<option value="__new">＋ New group…</option>';
+      sel.value = g.name;
+      const h = document.getElementById('sfHsn'), t = document.getElementById('sfGst');
+      if(g.hsn && h) h.value = g.hsn; if(g.gst !== undefined && g.gst !== '' && t) t.value = g.gst;
+    });
   };
 }
 function stockAltRefresh_(){ const u = document.getElementById('sfUnit'), b = document.getElementById('sfAltBase'); if(u && b){ const o = u.options[u.selectedIndex]; b.textContent = o ? o.text : ''; } }
@@ -8258,12 +8272,13 @@ function stockSaveItem_(){
 }
 // ---- used inside the sale / purchase bill ----
 function acctPickItem_(i, name){
+  tvNewPopClose_();
   const it = stockItems.find(x=>x.name.trim().toLowerCase() === String(name).trim().toLowerCase());
   const l = acctDraft_.lines[i]; l.desc = name;
   if(it){ tvFocusNext_ = { r:i, c:'qty' }; acctApplyItem_(i, it); }
-  else if(String(name).trim() && !tvAsked_.has(String(name).trim().toLowerCase())){      // new item typed in a bill: create it right here
-    tvAsked_.add(String(name).trim().toLowerCase());
-    stockForm_(null, it2=>{ tvFocusNext_ = { r:i, c:'qty' }; acctApplyItem_(i, it2); }, String(name).trim());
+  else if(String(name).trim()){      // not created yet: offer it in a side popup
+    const nm = String(name).trim();
+    tvNewPop_('item', nm, ()=>stockForm_(null, it2=>{ tvFocusNext_ = { r:i, c:'qty' }; acctApplyItem_(i, it2); }, nm));
   }
 }
 function acctApplyItem_(i, it){
@@ -8387,7 +8402,7 @@ function renderVouchers(main){
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
       <button class="primary" style="width:auto;padding:10px 16px;" onclick="vchOpen_('${vchView}')">＋ New ${VCH_LABEL_[vchView]}</button>
       <input type="month" value="${vchMonth}" onchange="vchMonth=this.value;render()" style="max-width:170px;">
-      <input placeholder="Search no. / party / narration" value="${escapeHtml(vchQuery)}" onchange="vchQuery=this.value;render()" style="flex:1;min-width:140px;"></div>
+      <input placeholder="Search no. / party / narration" value="${escapeHtml(vchQuery)}" data-srch="1" oninput="vchQuery=this.value;srchRender_()" style="flex:1;min-width:140px;"></div>
     ${table(list, who, VCH_LABEL_[vchView] + ' register')}</div>`;
 }
 function vchOpen_(kind, id){
@@ -8425,7 +8440,7 @@ function vchFormTally_(){
       '<div class="subtle" style="font-size:12px;">Contra is a transfer between Cash and Bank, for example cash deposited in the bank.</div>';
   } else {
     const nx = "if(event.key==='Enter'){event.preventDefault();const a=[...document.querySelectorAll('.tv-form input,.tv-form select,.tv-form textarea')];const j=a.indexOf(this);if(a[j+1])a[j+1].focus();}";
-    body = fld(d.kind === 'payment' ? 'Paid to (Account)' : 'Received from (Account)', `<input data-tvstart="1" list="vchLedgerList" style="flex:1;max-width:460px;font-size:16px;font-weight:700;" value="${escapeHtml(d.party)}" oninput="vchDraft_.party=this.value" onchange="vchDraft_.party=this.value;vchDraft_.alloc={};tvFocusNext_={r:'a',c:'amt'};vchForm_()" onkeydown="${nx}">`) +
+    body = fld(d.kind === 'payment' ? 'Paid to (Account)' : 'Received from (Account)', `<input data-tvstart="1" list="vchLedgerList" style="flex:1;max-width:460px;font-size:16px;font-weight:700;" value="${escapeHtml(d.party)}" oninput="vchDraft_.party=this.value" onchange="vchDraft_.party=this.value;vchDraft_.alloc={};tvFocusNext_={r:'a',c:'amt'};vchForm_();vchChkParty_()" onkeydown="${nx}">`) +
       vchBillsHtml_(d) +
       fld('Amount ₹', `<input data-r="a" data-c="amt" type="number" step="any" style="width:170px;" value="${d.amount}" oninput="vchDraft_.amount=this.value" onkeydown="${nx}">`) +
       fld('Mode', `<select onchange="vchDraft_.mode=this.value">${VCH_MODES_.map(m=>`<option ${d.mode === m ? 'selected' : ''}>${m}</option>`).join('')}</select>`) +
@@ -8435,7 +8450,7 @@ function vchFormTally_(){
   body = dl + body + fld('Narration', `<textarea rows="1" class="tv-nar" style="flex:1;max-width:620px;" oninput="vchDraft_.narration=this.value">${escapeHtml(d.narration || '')}</textarea>`) + '<div id="vchMsg"></div>';
   ov.innerHTML = tvWindow_({
     kind:d.kind, edit:acctVouchers.some(x=>x.id === d.id), typeLabel:VCH_LABEL_[d.kind].toUpperCase(),
-    noHtml:`<input style="width:150px;" value="${escapeHtml(d.no)}" maxlength="20" oninput="vchDraft_.no=this.value.trim()">`,
+    noHtml:`<input style="width:150px;" value="${escapeHtml(d.no)}" maxlength="20" oninput="vchDraft_.no=this.value.trim()" ${vnAttr_(d.kind)}>`,
     dateHtml:`<input type="date" value="${d.date}" onchange="vchDraft_.date=this.value">`, body
   });
   tvApplyFocus_();
@@ -8459,7 +8474,7 @@ function vchForm_(){
     const accSel = (k)=>`<select onchange="vchDraft_.${k}=this.value" ${inp}>${['Cash', 'Bank'].map(a=>`<option ${d[k] === a ? 'selected' : ''}>${a}</option>`).join('')}</select>`;
     body = fld('From account', accSel('fromAcc')) + fld('To account', accSel('toAcc')) + fld('Amount ₹', `<input type="number" step="any" value="${d.amount}" oninput="vchDraft_.amount=this.value" ${inp}>`) + fld('Cheque / reference', `<input value="${escapeHtml(d.ref || '')}" oninput="vchDraft_.ref=this.value" ${inp}>`);
   } else {
-    body = `${fld(d.kind === 'payment' ? 'Paid to' : 'Received from', `<input list="vchLedgerList" value="${escapeHtml(d.party)}" oninput="vchDraft_.party=this.value" onchange="vchDraft_.party=this.value;vchDraft_.alloc={};vchForm_()" ${inp}>`, true)}
+    body = `${fld(d.kind === 'payment' ? 'Paid to' : 'Received from', `<input list="vchLedgerList" value="${escapeHtml(d.party)}" oninput="vchDraft_.party=this.value" onchange="vchDraft_.party=this.value;vchDraft_.alloc={};vchForm_();vchChkParty_()" ${inp}>`, true)}
       <div style="grid-column:1/-1">${vchBillsHtml_(d)}</div>
       ${fld('Amount ₹', `<input type="number" step="any" value="${d.amount}" oninput="vchDraft_.amount=this.value" ${inp}>`)}
       ${fld('Mode', `<select onchange="vchDraft_.mode=this.value" ${inp}>${VCH_MODES_.map(m=>`<option ${d.mode === m ? 'selected' : ''}>${m}</option>`).join('')}</select>`)}
@@ -8469,7 +8484,7 @@ function vchForm_(){
   ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:94vh;overflow:auto;padding:16px;">${dl}
     <h3 style="margin:0 0 10px;color:#0288D1;">${acctVouchers.some(x=>x.id === d.id) ? 'Edit' : 'New'} ${VCH_LABEL_[d.kind]}</h3>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-      ${fld('Voucher no.', `<input value="${escapeHtml(d.no)}" maxlength="20" oninput="vchDraft_.no=this.value.trim()" ${inp}>`)}
+      ${fld('Voucher no.', `<input value="${escapeHtml(d.no)}" maxlength="20" oninput="vchDraft_.no=this.value.trim()" ${vnAttr_(d.kind)} ${inp}>`)}
       ${fld('Date', `<input type="date" value="${d.date}" onchange="vchDraft_.date=this.value" ${inp}>`)}
       ${d.kind === 'journal' ? '' : body}
     </div>${d.kind === 'journal' ? body : ''}
@@ -8697,11 +8712,12 @@ function finOpeningHtml_(){
 }
 function finSaveOpening_(){
   const v = id=>{ const e = document.getElementById(id); return e && e.value !== '' ? Number(e.value) : 0; };
-  acctOpening = { cash:v('opCash'), bank:v('opBank'), fixed:v('opFixed'), loans:v('opLoans') };
+  acctOpening = { cash:v('opCash'), bank:v('opBank'), fixed:v('opFixed'), loans:v('opLoans'), ledgerMeta:(acctOpening && acctOpening.ledgerMeta) || {} };
   acctParties.forEach((p, i)=>{ p.open = v('opP' + i); });
   finSaveSettings_(); acctSave_(); alert('Opening balances saved.'); render();
 }
 /* ---- bill-wise outstanding (shown in Vouchers) ---- */
+let outQ_ = '';
 function outstandingHtml_(){
   const paid = {}, adv = {};
   acctVouchers.forEach(v=>{ if(v.status === 'cancelled' || v.kind === 'journal') return; const al = (v.alloc || []).reduce((t, a)=>{ paid[a.invId] = (paid[a.invId] || 0) + Number(a.amount || 0); return t + Number(a.amount || 0); }, 0);
@@ -8709,7 +8725,7 @@ function outstandingHtml_(){
   const group = (kind)=>{
     const m = {};
     acctInvoices.filter(i=>i.kind === kind && i.status !== 'cancelled').forEach(i=>{ const pend = r2_(i.total - (paid[i.id] || 0)); if(pend > 0.005){ const k = String(i.partyName || 'Cash').trim().toLowerCase(); (m[k] = m[k] || { name:i.partyName || 'Cash', bills:[] }).bills.push({ i, pend }); } });
-    return Object.values(m).sort((a, b)=>a.name.localeCompare(b.name));
+    return Object.values(m).filter(g=>!outQ_ || g.name.toLowerCase().includes(outQ_.toLowerCase())).sort((a, b)=>a.name.localeCompare(b.name));
   };
   const block = (title, list, vk)=>{
     const total = list.reduce((t, g)=>t + g.bills.reduce((s, b)=>s + b.pend, 0), 0);
@@ -8719,7 +8735,7 @@ function outstandingHtml_(){
         <table class="acct-tbl"><tbody>${g.bills.sort((x, y)=>x.i.date < y.i.date ? -1 : 1).map(b=>`<tr><td>${escapeHtml(b.i.no)}</td><td>${dmy_(b.i.date)}</td><td class="r">${inr_(b.i.total)}</td><td class="r"><b>${inr_(b.pend)}</b></td></tr>`).join('')}</tbody></table>${a ? `<div class="subtle" style="font-size:12px;">Advance / on-account not yet settled against bills: ${inr_(a)}</div>` : ''}</div>`;
     }).join('') || '<div class="subtle">Nothing pending.</div>');
   };
-  return block('To receive (customers)', group('sale'), 'receipt') + block('To pay (suppliers)', group('purchase'), 'payment');
+  return `<input data-srch="1" placeholder="${BT_('Search party name', 'पार्टी का नाम खोजें')}" value="${escapeHtml(outQ_)}" oninput="outQ_=this.value;srchRender_()" style="width:100%;max-width:420px;margin:6px 0;">` + block('To receive (customers)', group('sale'), 'receipt') + block('To pay (suppliers)', group('purchase'), 'payment');
 }
 function renderGstTab(main){
   const f = firm_();
@@ -8771,7 +8787,7 @@ function renderAcct(main){
     body = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
         ${notes ? `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('${cnV ? 'credit_note' : 'debit_note'}')">＋ ${cnV ? BT_('New Credit Note','नया क्रेडिट नोट') : BT_('New Debit Note','नया डेबिट नोट')}</button>` : sales ? `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('sale')">＋ ${BT_('New Sale','नई बिक्री')}</button><button class="btn-pill alt" onclick="acctOpen_('credit_note')">↩ ${BT_('Credit Note','क्रेडिट नोट')}</button>` : `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('purchase')">＋ ${BT_('New Purchase','नई खरीद')}</button><button class="btn-pill alt" onclick="acctOpen_('debit_note')">↩ ${BT_('Debit Note (Purchase Return)','डेबिट नोट (परचेज रिटर्न)')}</button>`}
         ${sales && !notes && isOwnerUser_() ? `<button class="btn-pill ghost" onclick="acctNumSettings_()">⚙ ${BT_('Invoice numbering','इनवॉइस नंबरिंग')}</button>` : ''}<input type="month" value="${acctMonth}" onchange="acctMonth=this.value;render()" style="max-width:170px;">
-        <input placeholder="${BT_('Search no. / party','नंबर / पार्टी खोजें')}" value="${escapeHtml(acctQuery)}" onchange="acctQuery=this.value;render()" style="flex:1;min-width:140px;">
+        <input placeholder="${BT_('Search no. / party','नंबर / पार्टी खोजें')}" value="${escapeHtml(acctQuery)}" data-srch="1" oninput="acctQuery=this.value;srchRender_()" style="flex:1;min-width:140px;">
       </div>
       ${list.length ? `<div style="overflow-x:auto;"><table class="acct-tbl"><thead><tr><th>${BT_('No.','नं.')}</th><th>${BT_('Date','तारीख')}</th><th>${BT_('Party','पार्टी')}</th><th class="r">${BT_('Taxable','टैक्सेबल')}</th><th class="r">GST</th><th class="r">${BT_('Total','कुल')}</th><th></th></tr></thead><tbody>
         ${list.slice(0, ACCT_ROWCAP_).map(i=>`<tr class="${i.status === 'cancelled' ? 'cx' : ''}"><td>${escapeHtml(i.no)}${i.kind === 'credit_note' ? ' <small>(CN)</small>' : ''}${i.kind === 'debit_note' ? ' <small>(DN - purchase return)</small>' : ''}${i.status === 'cancelled' ? ' <span style="color:#c0392b;font-weight:700;font-size:11px;">CANCELLED</span>' : ''}</td><td>${dmy_(i.date)}</td><td>${escapeHtml(i.partyName || '')}${i.partyGstin ? `<br><small>${escapeHtml(i.partyGstin)}</small>` : ''}</td><td class="r">${inr_(sg(i) * i.taxable)}</td><td class="r">${inr_(sg(i) * (i.cgst + i.sgst + i.igst))}</td><td class="r"><b>${inr_(sg(i) * i.total)}</b></td>
@@ -8978,7 +8994,7 @@ function acctFormTally_(){
   const edit = !!acctEditId_;
   document.getElementById('acctForm').innerHTML = tvWindow_({
     kind:d.kind, edit, typeLabel:KIND_LABEL_[d.kind].toUpperCase(),
-    noHtml:`<input style="width:150px;" value="${escapeHtml(d.no)}" maxlength="16" oninput="acctDraft_.no=this.value.trim()">`,
+    noHtml:`<input style="width:150px;" value="${escapeHtml(d.no)}" maxlength="16" oninput="acctDraft_.no=this.value.trim()" ${vnAttr_(d.kind)}>`,
     dateHtml:`<input type="date" value="${d.date}" onchange="acctDraft_.date=this.value;acctCalc_()">`,
     body, extra: (edit && canCurrentUserDelete() ? `<button class="dn" onclick="tvCancelInv_()"><u>X</u>: Cancel Vch</button>` : '')
   });
@@ -8991,7 +9007,7 @@ function acctOpen_(kind, id, pre){
   acctEditId_ = old ? old.id : null;
   acctDraft_ = old ? JSON.parse(JSON.stringify(old)) : { id:uid(), kind, no:'', date:todayIso_(), partyName:'', partyGstin:'', partyState:(isPur_(kind) ? '' : f.state), pos:'', reverseCharge:false, itcEligible:true, refNo:'', refDate:'', note:'', status:'active', partyAddr:'', shipTo:'', vehicleNo:'', dispatchThrough:'', orderNo:'', orderDate:'', otherRef:'', lines:[{ desc:'', hsn:'', qty:1, unit:unitDefault_(), rate:'', disc:'', gst:(f.type === 'regular' || kind === 'purchase') ? 18 : 0 }], createdAt:new Date().toISOString(), createdBy:(currentStaff && currentStaff.name) || '' };
   if(!old && pre) Object.assign(acctDraft_, pre);
-  if(!old) acctDraft_.no = kind === 'purchase' ? '' : nextInvoiceNo_(acctInvoices, kind, acctDraft_.date);
+  if(!old) acctDraft_.no = (kind === 'purchase' && vnMode_(kind) !== 'auto') ? '' : nextInvoiceNo_(acctInvoices, kind, acctDraft_.date);
   const ex = document.getElementById('acctOv'); if(ex) ex.remove();
   const ov = document.createElement('div'); ov.id = 'acctOv'; ov.style.zIndex = 9350;
   if(tvOn_()){
@@ -9012,7 +9028,7 @@ function acctForm_(){
   document.getElementById('acctForm').innerHTML = `
     <div class="acct-grid">
       <div><label>${BT_('Date','तारीख')}</label><input type="date" value="${d.date}" onchange="acctDraft_.date=this.value;acctCalc_()"></div>
-      <div><label>${d.kind === 'purchase' ? BT_("Supplier's invoice no.",'सप्लायर का बिल नं.') : BT_('Number','नंबर')}</label><input value="${escapeHtml(d.no)}" oninput="acctDraft_.no=this.value.trim()" maxlength="16"></div>
+      <div><label>${d.kind === 'purchase' ? BT_("Supplier's invoice no.",'सप्लायर का बिल नं.') : BT_('Number','नंबर')}</label><input value="${escapeHtml(d.no)}" oninput="acctDraft_.no=this.value.trim()" maxlength="16" ${vnAttr_(d.kind)}></div>
       <div style="grid-column:1/-1"><label>${isPur_(d.kind) ? BT_('Supplier','सप्लायर') : BT_('Customer','ग्राहक')}</label><input list="acctPartyList" style="${sale ? 'font-weight:700;color:#b7410e;' : ''}" value="${escapeHtml(d.partyName)}" onchange="acctPickParty_(this.value)" oninput="acctDraft_.partyName=this.value" placeholder="${sale ? BT_('Leave blank for cash / walk-in','कैश / वॉक-इन के लिए खाली छोड़ें') : ''}"></div>
       <div><label>GSTIN ${gOk}</label><input value="${escapeHtml(d.partyGstin)}" maxlength="15" style="text-transform:uppercase" oninput="acctGstin_(this.value)" placeholder="${BT_('if registered','अगर रजिस्टर्ड हो')}"></div>
       <div><label>${BT_('State','राज्य')}</label><select onchange="acctDraft_.partyState=this.value;acctCalc_()">${acctStateOpts_(d.partyState)}</select></div>
@@ -9057,15 +9073,16 @@ function acctGstin_(v){
   else if(v.length === 15) acctForm_();
 }
 function acctPickParty_(name){
+  tvNewPopClose_();
   acctDraft_.partyName = name; const low = String(name).trim().toLowerCase(), p = acctParties.find(x=>x.name.trim().toLowerCase() === low);
   if(p){
     tvFocusNext_ = { r:0, c:'desc' }; acctDraft_.partyGstin = p.gstin || ''; acctDraft_.partyState = p.state || acctDraft_.partyState;
     acctDraft_.partyAddr = [p.addr, p.pincode].filter(Boolean).join(' - ') || acctDraft_.partyAddr || '';
     if(isPur_(acctDraft_.kind) && (p.reg === 'composition' || p.reg === 'unregistered')) acctDraft_.itcEligible = false;   // no ITC from these suppliers
     acctForm_();
-  } else if(low && low !== 'cash' && !tvAsked_.has('P|' + low)){      // new party: it must be created first, like Tally
-    tvAsked_.add('P|' + low);
-    ledgerForm_({ name:String(name).trim(), kind:acctDraft_.kind, after:q=>{ acctPickParty_(q.name); } });
+  } else if(low && low !== 'cash'){      // not created yet: offer it in a side popup (no form opens by itself)
+    const nm = String(name).trim(), k = acctDraft_.kind;
+    tvNewPop_('ledger', nm, ()=>ledgerForm_({ name:nm, kind:k, after:q=>{ acctPickParty_(q.name); } }));
   }
 }
 function acctCalc_(){
@@ -9106,6 +9123,7 @@ function acctSaveInvoice_(){
   try{ logActivity(i >= 0 ? KIND_LABEL_[d.kind] + ' Edited' : KIND_LABEL_[d.kind] + ' Created', `${d.no} · ${d.partyName} · ₹${d.total}`); }catch(e){}
   const ov = document.getElementById('acctOv'); if(ov) ov.remove();
   render();
+  try{ gstChkRefresh_(); }catch(e){}
   if(d.kind !== 'purchase' && i < 0 && confirm(BT_('Saved. Make the PDF now?', 'सेव हो गया। अभी PDF बनाएं?'))) acctPdf_(d.id);
 }
 function acctCancel_(id){
@@ -10202,6 +10220,7 @@ function lgSave_(){
   const cb = lgAfter_; lgAfter_ = null; document.getElementById('lgOv').remove();
   try{ logActivity(edit ? 'Ledger Altered' : 'Ledger Created', name); }catch(e){}
   if(cb) cb(obj); else render();
+  try{ gstChkRefresh_(); }catch(e){}
 }
 function lgDelete_(kind, key){
   let name = '';
@@ -10239,7 +10258,7 @@ function gwLedgerRows_(){
 }
 function gwPick_(mode){
   const create = mode === 'create';
-  const items = create ? [['Ledger', 'Customer, supplier, salary, commission, bank …'], ['Stock Item', 'Product with HSN / GST'], ['Stock Group', 'Group of items']] : [['Ledger', 'Change name, group, GSTIN, address …'], ['Stock Item', 'Change rate, HSN, GST …'], ['Stock Group', ''], ['Company', 'GST type, default HSN / GST rate, units …']];
+  const items = create ? [['Ledger', 'Customer, supplier, salary, commission, bank …'], ['Stock Item', 'Product with HSN / GST'], ['Stock Group', 'Group of items']] : [['Ledger', 'Change name, group, GSTIN, address …'], ['Stock Item', 'Change rate, HSN, GST …'], ['Stock Group', ''], ['Voucher Numbering', 'Automatic or manual override, per voucher type'], ['Company', 'GST type, default HSN / GST rate, units …']];
   const rows = items.map(x=>({ label:x[0], sub:x[1] }));
   gwSelector_(create ? 'Create' : 'Alter', rows, i=>{
     gwDone_(); const k = items[i][0];
@@ -10247,6 +10266,7 @@ function gwPick_(mode){
     else if(k === 'Ledger'){ gwSelector_('Alter Ledger - select', gwLedgerRows_(), j=>{ const r = gwLedgerRows_()[j]; gwDone_(); ledgerForm_({ edit:{ kind:r.kind, key:r.key } }); }, true); }
     else if(k === 'Stock Item'){ gwSelector_('Alter Stock Item - select', stockItems.map(x=>({ label:x.name, sub:(x.group || '') + (x.hsn ? ' · HSN ' + x.hsn : '') })), j=>{ gwDone_(); stockForm_(stockItems[j].id); }, true); }
     else if(k === 'Stock Group'){ gwSelector_('Alter Stock Group - select', stockGroups.map(x=>({ label:x.name, sub:x.hsn ? 'HSN ' + x.hsn : '' })), j=>{ gwDone_(); stockGroupForm_(stockGroups[j].id); }, true); }
+    else if(k === 'Voucher Numbering') vnumForm_();
     else openBizProfile();
   }, false);
 }
@@ -10266,7 +10286,7 @@ const GW_MENU_ = [
   ['MASTERS', [['Create', 'C', 'create'], ['Alter', 'A', 'alter'], ['Alter All', 'L', 'alterAll'], ['Inventory & Accounting Groups', 'G', 'groups']]],
   ['TRANSACTIONS', [['Vouchers', 'V', 'vouchers'], ['Day Book', 'K', 'daybook']]],
   ['REPORTS', [['Balance Sheet', 'B', 'bs'], ['Profit & Loss A/c', 'P', 'pl'], ['Trial Balance', 'T', 'tb'], ['Stock Summary', 'S', 'stock'], ['Outstanding (bill-wise)', 'O', 'out'], ['GSTR-1 - check & export', '1', 'g1'], ['GSTR-2B - check & export', '2', 'g2'], ['GSTR-3B - check & export', '3', 'g3'], ['Display More Reports', 'D', 'regs']]],
-  ['UTILITIES', [['Alter Company (GST, HSN & rate defaults)', 'Y', 'company'], ['Tally Export / Import', 'X', 'tally'], ['Opening Balances', 'N', 'opening']]]
+  ['UTILITIES', [['Alter Company (GST, HSN & rate defaults)', 'Y', 'company'], ['Tally Export / Import', 'X', 'tally'], ['Voucher Numbering', 'M', 'vnum'], ['Opening Balances', 'N', 'opening']]]
 ];
 const GW_FLAT_ = GW_MENU_.reduce((a, s)=>a.concat(s[1]), []);
 function gwGo_(k){
@@ -10274,6 +10294,7 @@ function gwGo_(k){
   if(k === 'create' || k === 'alter') return gwPick_(k);
   if(k === 'alterAll' || k === 'groups' || k === 'daybook'){ gwView = k; gwQ = ''; render(); return; }
   if(k === 'vouchers') return gwVoucherPick_();
+  if(k === 'vnum') return vnumForm_();
   if(k === 'bs') return go('fin', ()=>{ finView = 'bs'; });
   if(k === 'pl') return go('fin', ()=>{ finView = 'pl'; });
   if(k === 'tb') return go('fin', ()=>{ finView = 'tb'; });
@@ -10288,10 +10309,10 @@ function gwGo_(k){
 function gwBarPaint_(main){
   if(!gwCtx_ || currentTab === 'acctHub') return;
   const bar = document.createElement('div'); bar.style.cssText = 'padding:8px 10px 0;';
-  bar.innerHTML = `<button class="btn-pill ghost" onclick="gwCtx_=false;gwView='menu';currentTab='acctHub';render()">← Gateway of Accounting</button>`;
+  bar.innerHTML = `<button class="btn-pill ghost" onclick="gwCtx_=false;gwView='menu';currentTab='acctHub';render()">← My Accounting</button>`;
   main.insertBefore(bar, main.firstChild);
 }
-function gwBack_(){ return `<button class="btn-pill ghost" onclick="gwView='menu';render()">← Gateway of Accounting</button>`; }
+function gwBack_(){ return `<button class="btn-pill ghost" onclick="gwView='menu';render()">← My Accounting</button>`; }
 function renderAcctHub(main){
   dataPull_().then(ch=>{ if(ch && currentTab === 'acctHub' && !document.querySelector('.tv')) render(); }).catch(()=>{});
   if(gwView === 'alterAll') return gwAlterAll_(main);
@@ -10311,7 +10332,7 @@ function renderAcctHub(main){
       <small>COMPANY</small><b>${h_(f.name || 'BahiAi')}</b>
       <small>GST TYPE</small><b>${f.type ? h_(f.type.charAt(0).toUpperCase() + f.type.slice(1)) : 'Not set'}${f.gstin ? '<br><span style="font-weight:400;font-size:12px;">' + h_(f.gstin) + '</span>' : ''}</b>
       <div class="gw-tip">↑ ↓ and Enter, or press the underlined letter.</div></div>
-    <div class="gw-right"><div class="gw-title">Gateway of Accounting</div>${menu}</div></div>`;
+    <div class="gw-right"><div class="gw-title">My Accounting</div>${menu}</div></div>`;
 }
 document.addEventListener('keydown', e=>{
   if(currentTab !== 'acctHub' || gwView !== 'menu') return;
@@ -10389,11 +10410,57 @@ function gwDayBook_(main){
   main.innerHTML = `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${gwBack_()}<h2 style="margin:0;">Day Book</h2></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center;"><label>From <input type="date" value="${D.from}" onchange="gwDay.from=this.value;render()"></label><label>To <input type="date" value="${D.to}" onchange="gwDay.to=this.value;render()"></label>
       <select onchange="gwDay.type=this.value;render()"><option value="">All voucher types</option>${types.map(t=>`<option ${D.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      <input placeholder="Search no. / party" value="${h_(D.q)}" onchange="gwDay.q=this.value;render()" style="flex:1;min-width:140px;"></div>
+      <input placeholder="Search no. / party" value="${h_(D.q)}" data-srch="1" oninput="gwDay.q=this.value;srchRender_()" style="flex:1;min-width:140px;"></div>
     <div style="overflow-x:auto;"><table class="acct-tbl"><thead><tr><th>Date</th><th>Particulars</th><th>Voucher type</th><th>Vch no.</th><th class="r">Amount</th></tr></thead><tbody>
     ${list.slice(0, 600).map(r=>`<tr class="${r.cx ? 'cx' : ''}" style="cursor:pointer;" onclick="${r.cx ? '' : (r.inv ? `acctOpen_('${r.kind}','${r.id}')` : `vchOpen_('${r.kind}','${r.id}')`)}"><td>${dmy_(r.date)}</td><td>${h_(r.party)}</td><td>${r.type}</td><td>${h_(r.no)}</td><td class="r">${inr_(r.amt)}</td></tr>`).join('') || '<tr><td colspan="5">No entries in this period.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="4"><b>Total (${list.filter(r=>!r.cx).length} vouchers)</b></td><td class="r"><b>${inr_(tot)}</b></td></tr></tfoot></table></div>${list.length > 600 ? '<div class="subtle">Showing the first 600. Narrow the dates.</div>' : ''}
     <div class="subtle" style="margin-top:6px;">Click a row to open that voucher for alteration.</div></div>`;
+}
+
+function srchRender_(){
+  clearTimeout(window._sq2);
+  window._sq2 = setTimeout(()=>{ const a = document.activeElement, was = a && a.dataset && a.dataset.srch; render(); if(was){ const n = document.querySelector('#main input[data-srch]'); if(n){ n.focus(); try{ n.setSelectionRange(n.value.length, n.value.length); }catch(e){} } } }, 300);
+}
+
+/* ---------- Professional / Easy accounting switch ---------- */
+let proAcct_ = false; try{ proAcct_ = localStorage.getItem('ssa_proAcct') === '1'; }catch(e){}
+function proApply_(){
+  document.body.classList.toggle('pro-acct', !!proAcct_);
+  document.querySelectorAll('.navbtn').forEach(b=>{
+    const t = b.dataset.tab, a = b.dataset.acct;
+    const hide = (t === 'acct' && ['newsale', 'newpur', 'ledger', 'tally'].includes(a)) || ['vouchers', 'regHub', 'gst', 'fin', 'stock'].includes(t);
+    if(hide) b.setAttribute('data-pro-hide', '1');
+  });
+}
+function proToggle_(){
+  proAcct_ = !proAcct_; try{ localStorage.setItem('ssa_proAcct', proAcct_ ? '1' : '0'); }catch(e){}
+  proApply_();
+  if(proAcct_){ currentTab = 'acctHub'; gwView = 'menu'; gwCtx_ = false; }
+  render();
+}
+proApply_();
+/* ---------- Voucher numbering: automatic (locked) or automatic with manual override ---------- */
+const VN_KINDS_ = [['sale', 'Sale invoice'], ['purchase', 'Purchase invoice'], ['credit_note', 'Credit note'], ['debit_note', 'Debit note'], ['payment', 'Payment'], ['receipt', 'Receipt'], ['journal', 'Journal'], ['contra', 'Contra']];
+function vnMode_(kind){ const m = (acctNumbering && acctNumbering.__mode) || {}; return m[kind] === 'override' ? 'override' : 'auto'; }
+function vnAttr_(kind){ return vnMode_(kind) === 'auto' ? 'readonly class="vn-lock" title="Automatic numbering. To type a number: My Accounting > Alter > Voucher Numbering > Automatic with manual override."' : ''; }
+function vnumForm_(){
+  if(!isOwnerUser_()) return alert(BT_('Only the owner can change voucher numbering.', 'सिर्फ ओनर वाउचर नंबरिंग बदल सकता है।'));
+  const old = document.getElementById('vnOv'); if(old) old.remove();
+  const ov = document.createElement('div'); ov.id = 'vnOv'; ov.className = 'gw-ov';
+  const nxt = k=>{ try{ return nextInvoiceNo_(['sale', 'purchase', 'credit_note', 'debit_note'].includes(k) ? acctInvoices : acctVouchers, k, todayIso_()); }catch(e){ return ''; } };
+  ov.innerHTML = `<div class="gw-box" style="max-width:640px;"><div class="gw-box-h"><b>${BT_('Voucher Numbering', 'वाउचर नंबरिंग')}</b><button onclick="document.getElementById('vnOv').remove()">✕</button></div>
+    <div style="padding:12px 14px;overflow:auto;"><div class="subtle" style="margin-bottom:8px;">${BT_('Automatic: the number runs by itself and cannot be typed. Automatic with manual override: the number is filled automatically but you can change it while entering or altering a voucher. For prefix / start number use Invoice numbering in Alter Company.', 'Automatic: नंबर अपने आप चलता है और टाइप नहीं हो सकता। Automatic with manual override: नंबर अपने आप भरता है पर वाउचर बनाते या बदलते समय आप उसे बदल सकते हैं। Prefix / शुरुआती नंबर के लिए Alter Company में Invoice numbering देखें।')}</div>
+    <table class="acct-tbl"><thead><tr><th>${BT_('Voucher type', 'वाउचर टाइप')}</th><th>${BT_('Next no.', 'अगला नं.')}</th><th>${BT_('Method of numbering', 'नंबरिंग का तरीका')}</th></tr></thead><tbody>
+    ${VN_KINDS_.map(k=>`<tr><td><b>${k[1]}</b></td><td>${h_(nxt(k[0]))}</td><td><select id="vn_${k[0]}"><option value="auto" ${vnMode_(k[0]) === 'auto' ? 'selected' : ''}>Automatic</option><option value="override" ${vnMode_(k[0]) === 'override' ? 'selected' : ''}>Automatic with manual override</option></select></td></tr>`).join('')}</tbody></table></div>
+    <div class="tv-bottom"><button class="ok" onclick="vnumSave_()">${BT_('Accept', 'सेव')}</button><button onclick="document.getElementById('vnOv').remove()">${BT_('Cancel', 'रद्द')}</button></div></div>`;
+  document.body.appendChild(ov);
+}
+function vnumSave_(){
+  const m = {}; VN_KINDS_.forEach(k=>{ m[k[0]] = document.getElementById('vn_' + k[0]).value; });
+  if(!acctNumbering || typeof acctNumbering !== 'object') acctNumbering = {};
+  acctNumbering.__mode = m;
+  try{ localStorage.setItem('ssa_acctNumbering', JSON.stringify(acctNumbering)); storageSet('acctNumbering', JSON.stringify(acctNumbering)); }catch(e){}
+  document.getElementById('vnOv').remove(); render();
 }
 
 /* =====================================================================
@@ -10638,6 +10705,8 @@ function gcFix_(kind, id){
   const inv = acctInvoices.find(x=>x.id === id); if(!inv) return;
   if(kind === 'party'){ const p = gcPartyOf_(inv.partyName); if(p){ ledgerForm_({ edit:{ kind:'party', key:p.id } }); return; } }
   acctOpen_(inv.kind, id);
+  const ms = (window.gcMsgs_ || {})[id] || [], f = document.querySelector('#acctForm .tv-form');
+  if(f && ms.length) f.insertAdjacentHTML('afterbegin', `<div class="msg err" style="margin:0 0 8px;"><b>${BT_('Correct these, then press Accept (A):', 'इन्हें सुधारें, फिर Accept (A) दबाएं:')}</b><br>${ms.map(i=>'• ' + h_(BT_(i.en, i.hi))).join('<br>')}</div>`);
 }
 function gcAutoFix_(){
   const per = gcPer_, f = firm_(), def = coDef_(); let n = 0;
@@ -10737,14 +10806,14 @@ function gcSummary3b_(S, per){
 function gcRender_(){
   const ov = document.getElementById('gcOv'); if(!ov) return;
   const per = gcPer_, S = gcScan_(per.from, per.to), f = S.f, which = gcWhich;
-  const issues = gcIssues_(S, which), errG = gcGroup_(issues.filter(x=>x.sev === 'err')), warnG = gcGroup_(issues.filter(x=>x.sev === 'warn'));
+  const issues = gcIssues_(S, which), errG = gcGroup_(issues.filter(x=>x.sev === 'err')), gcKeep_ = (window.gcMsgs_ = {}, issues.forEach(x=>{ (gcMsgs_[x.inv.id] = gcMsgs_[x.inv.id] || []).push(x); })), warnG = gcGroup_(issues.filter(x=>x.sev === 'warn'));
   const SM = which === '1' ? gcSummary1_(S, per) : which === '2' ? gcSummary2_(S, per, issues) : gcSummary3b_(S, per);
   const title = { '1':'GSTR-1', '2':'GSTR-2B (Purchases)', '3b':'GSTR-3B' }[which], notRel = S.total - SM.included;
   const gset = (a, b)=>`gcPer_={from:'${a}',to:'${b}'};gcRender_()`;
   const q = k=>{ const r = qRange_(k); return `onclick="${gset(r.from, r.to)}"`; };
   const exBlock = (g, sev)=>g.length ? `<div class="gc-ex ${sev}"><table class="acct-tbl"><thead><tr><th>Voucher</th><th>Date</th><th>Party</th><th>${sev === 'err' ? 'What is wrong (correction needed)' : 'Please check'}</th><th></th></tr></thead><tbody>
-    ${g.slice(0, 150).map(x=>`<tr><td>${h_(x.inv.no)}<br><small>${KIND_LABEL_[x.inv.kind]}</small></td><td>${dmy_(x.inv.date)}</td><td>${h_(x.inv.partyName || 'Cash')}</td><td>${x.items.map(i=>'• ' + h_(BT_(i.en, i.hi))).join('<br>')}</td>
-      <td class="act" style="white-space:nowrap;"><button class="btn-pill alt" style="padding:5px 10px;font-size:12px;" onclick="gcFix_('${x.items.some(i=>i.fix === 'party') ? 'party' : 'inv'}','${x.inv.id}')">${x.items.some(i=>i.fix === 'party') ? 'Fix party' : 'Fix voucher'}</button></td></tr>`).join('')}</tbody></table>${g.length > 150 ? `<div class="subtle">Showing 150 of ${g.length}.</div>` : ''}</div>` : '';
+    ${g.slice(0, 150).map(x=>`<tr style="cursor:pointer;" title="Click to correct" onclick="gcFix_('inv','${x.inv.id}')"><td>${h_(x.inv.no)}<br><small>${KIND_LABEL_[x.inv.kind]}</small></td><td>${dmy_(x.inv.date)}</td><td>${h_(x.inv.partyName || 'Cash')}</td><td>${x.items.map(i=>'• ' + h_(BT_(i.en, i.hi))).join('<br>')}</td>
+      <td class="act" style="white-space:nowrap;"><button class="btn-pill alt" style="padding:5px 10px;font-size:12px;" onclick="event.stopPropagation();gcFix_('inv','${x.inv.id}')">✏️ ${BT_('Correct voucher', 'वाउचर सुधारें')}</button>${x.items.some(i=>i.fix === 'party') ? ` <button class="btn-pill ghost" style="padding:5px 10px;font-size:12px;" onclick="event.stopPropagation();gcFix_('party','${x.inv.id}')">${BT_('Party master', 'पार्टी मास्टर')}</button>` : ''}</td></tr>`).join('')}</tbody></table>${g.length > 150 ? `<div class="subtle">Showing 150 of ${g.length}.</div>` : ''}</div>` : '';
   const body = `<div class="gc-head"><div><b>GSTIN:</b> ${h_(f.gstin || '-')} &nbsp; <b>${h_(f.name)}</b></div><div class="gc-per"><label>From <input type="date" value="${per.from}" onchange="gcPer_.from=this.value;gcRender_()"></label> <label>To <input type="date" value="${per.to}" onchange="gcPer_.to=this.value;gcRender_()"></label>
       <button class="btn-pill ghost" ${q('m')}>This month</button><button class="btn-pill ghost" ${q('pm')}>Last month</button><button class="btn-pill ghost" ${q('q')}>This quarter</button><button class="btn-pill ghost" ${q('pq')}>Last quarter</button></div></div>
     <table class="gc-top"><tbody><tr><td><b>Total Vouchers</b></td><td class="r"><b>${S.total}</b></td></tr>
@@ -10889,6 +10958,26 @@ function tyReportHtml_(r){
 function tyNoDataHtml_(sniff){
   const notXml = !/^\s*</.test(sniff), tally = /<ENVELOPE|<TALLYMESSAGE/i.test(sniff);
   return `<div class="msg err"><b>${BT_('This is not a usable Tally XML file.', 'यह काम की Tally XML फाइल नहीं है।')}</b><br>${notXml ? BT_('The file does not start like XML - it looks like an Excel / JSON / PDF / text file.', 'फाइल XML जैसी शुरू नहीं होती - यह Excel / JSON / PDF / टेक्स्ट लगती है।') : tally ? BT_('It is a Tally file, but it holds no ledgers, stock items or vouchers (an empty report, or a different report type).', 'यह Tally फाइल है, पर इसमें लेजर, स्टॉक आइटम या वाउचर नहीं हैं (खाली रिपोर्ट या दूसरी रिपोर्ट)।') : BT_('It is XML, but not from Tally.', 'यह XML है, पर Tally की नहीं।')}<br>${BT_('In Tally: Export → Masters (or Vouchers / Day Book) → Format: XML (Data Interchange).', 'Tally में: Export → Masters (या Vouchers / Day Book) → Format: XML (Data Interchange)।')}</div>`;
+}
+
+/* ---- side popup: offer to create a ledger / stock item that is not created yet ---- */
+function tvNewPop_(kind, name, onCreate){
+  tvNewPopClose_();
+  const el = document.createElement('div'); el.id = 'tvNewPop'; window.tvNewPopFn_ = onCreate;
+  const isL = kind === 'ledger';
+  el.innerHTML = `<div class="np-h"><b>${BT_('Not created yet', 'अभी बना नहीं है')}</b><button onclick="tvNewPopClose_()">✕</button></div>
+    <div class="np-n">"${h_(name)}"</div>
+    <button class="np-b" onclick="const f=tvNewPopFn_;tvNewPopClose_();f&&f()">＋ ${isL ? BT_('Create New Ledger', 'नया ledger बनाएं') : BT_('Create New Stock Item', 'नया stock item बनाएं')}</button>
+    <div class="np-t">${BT_('Or pick a name from the list that appears while typing.', 'या टाइप करते समय आने वाली सूची से नाम चुनें।')}</div>`;
+  document.body.appendChild(el);
+  clearInterval(window._npTimer); window._npTimer = setInterval(()=>{ if(!document.getElementById('acctOv') && !document.getElementById('vchOv')) tvNewPopClose_(); }, 800);
+}
+function tvNewPopClose_(){ const e = document.getElementById('tvNewPop'); if(e) e.remove(); window.tvNewPopFn_ = null; clearInterval(window._npTimer); }
+function vchChkParty_(){
+  const d = (typeof vchDraft_ !== 'undefined') ? vchDraft_ : null; if(!d || d.kind === 'journal' || d.kind === 'contra') return tvNewPopClose_();
+  const nm = String(d.party || '').trim(), low = nm.toLowerCase();
+  if(!nm || acctParties.some(p=>p.name.trim().toLowerCase() === low) || ledgerGroupOf_(nm) || low === 'cash') return tvNewPopClose_();
+  tvNewPop_('ledger', nm, ()=>ledgerForm_({ name:nm, kind:d.kind === 'payment' ? 'purchase' : 'sale', after:p=>{ vchDraft_.party = p.name; vchDraft_.alloc = {}; vchForm_(); } }));
 }
 
 
