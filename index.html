@@ -9512,8 +9512,10 @@ async function tallyImportRun_(file){
   else if(head.length > 3 && head[1] === 0 && head[3] === 0) enc = 'utf-16le';
   else if(head[0] === 0xEF && head[1] === 0xBB && head[2] === 0xBF) skip = 3;
   const CH = 4 * 1024 * 1024;
-  const cleanTxt = s=>s.replace(/&#(\d+);/g, (m, n)=>(+n < 32 && ![9, 10, 13].includes(+n)) ? '' : m).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
-  const parseOne = txt=>{ const d = new DOMParser().parseFromString('<R>' + cleanTxt(txt) + '</R>', 'text/xml'); if(d.getElementsByTagName('parsererror').length) return null; return d.documentElement.firstElementChild; };
+  const cleanTxt = s=>s.replace(/&#(\d+);/g, (m, n)=>(+n < 32 && ![9, 10, 13].includes(+n)) ? '' : m).replace(/&#[xX]([0-9a-fA-F]+);/g, (m, n)=>(parseInt(n, 16) < 32 && ![9, 10, 13].includes(parseInt(n, 16))) ? '' : m).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/<(\/?)([A-Za-z_][\w-]*):([\w.-]+)/g, '<$1$2_$3').replace(/(\s)([A-Za-z_][\w-]*):([\w-]+)=/g, '$1$2_$3=');   // Tally's UDF:... tags have no namespace declaration inside one record
+let lastPE = '';
+  const parseOne = txt=>{ const d = new DOMParser().parseFromString('<R>' + cleanTxt(txt) + '</R>', 'text/xml'); const pe = d.getElementsByTagName('parsererror'); if(pe.length){ lastPE = String(pe[0].textContent || '').replace(/\s+/g, ' ').slice(0, 160); return null; } return d.documentElement.firstElementChild; };
   const note = m=>{ st.err++; if(errs.length < 5) errs.push(m); };
   async function scan(re, label, handler){
     const dec = new TextDecoder(enc); let pos = skip, buf = '', n = 0;
@@ -9529,7 +9531,7 @@ async function tallyImportRun_(file){
         const ct = '</' + tag + '>', end = buf.indexOf(ct, gt);
         if(end < 0){ if(atEnd){ note(label + ': record without an end'); idx = gt + 1; continue; } idx = start; break; }   // wait for the next piece
         const stop = end + ct.length;
-        try{ const el = parseOne(buf.slice(start, stop)); if(el){ st.seen++; handler(tag, el); } else note(label + ': ' + buf.slice(start, start + 50).replace(/\s+/g, ' ')); }
+        try{ const el = parseOne(buf.slice(start, stop)); if(el){ st.seen++; handler(tag, el); } else note(label + ': ' + buf.slice(start, start + 40).replace(/\s+/g, ' ') + ' \u2192 ' + lastPE); }
         catch(e){ note(label + ': ' + String((e && e.message) || e)); }
         idx = stop;
         if(++n % 150 === 0){ bar(label + ' \u2026 ' + Math.min(99, Math.round(pos / total * 100)) + '%  (' + n.toLocaleString('en-IN') + ')', pos / total * 100); await tick(); }
@@ -9625,7 +9627,7 @@ async function tallyImportRun_(file){
   await scan(/<(VOUCHER)[\s>\/]/g, BT_('Reading vouchers', 'Vouchers \u092A\u095C \u0930\u0939\u0947 \u0939\u0948\u0902'), onVoucher);
 
   // ---- 3) confirm and save ----
-  if(!st.seen){ let sn = ''; try{ sn = new TextDecoder(enc).decode(head); }catch(e){} return say(tyNoDataHtml_(sn)); }
+  if(!st.seen){ let sn = ''; try{ sn = new TextDecoder(enc).decode(head); }catch(e){} return say(tyNoDataHtml_(sn) + (st.err ? '<div class="msg err" style="margin-top:6px;"><b>' + BT_('The records could not be read (broken XML):', 'रिकॉर्ड पढ़े नहीं जा सके (XML टूटा है):') + '</b><br><small>' + errs.map(h_).join('<br>') + '</small></div>' : '') + tyTagsHtml_(sn)); }
   const nL = Object.keys(ledgers).length, tot = invs.length + vchs.length + parties.length + nL + items.length + groups.length;
   const errTxt = st.err ? `\n${st.err} ${BT_('damaged records skipped', '\u0916\u0930\u093E\u092C \u0930\u093F\u0915\u0949\u0930\u094D\u0921 \u091B\u094B\u095C\u0947 \u0917\u090F')}` : '';
   if(!tot) return say(`<div class="msg info">${BT_('Nothing new found in this file.', '\u0907\u0938 \u092B\u093C\u093E\u0907\u0932 \u092E\u0947\u0902 \u0915\u0941\u091B \u0928\u092F\u093E \u0928\u0939\u0940\u0902 \u092E\u093F\u0932\u093E\u0964')} (${BT_('already present', '\u092A\u0939\u0932\u0947 \u0938\u0947 \u092E\u094C\u091C\u0942\u0926')}: ${st.dup}, ${BT_('skipped', '\u091B\u094B\u095C\u0947')}: ${st.skip}${st.err ? ', ' + BT_('damaged', '\u0916\u0930\u093E\u092C') + ': ' + st.err : ''})</div>`);
@@ -10958,6 +10960,12 @@ function tyReportHtml_(r){
 function tyNoDataHtml_(sniff){
   const notXml = !/^\s*</.test(sniff), tally = /<ENVELOPE|<TALLYMESSAGE/i.test(sniff);
   return `<div class="msg err"><b>${BT_('This is not a usable Tally XML file.', 'यह काम की Tally XML फाइल नहीं है।')}</b><br>${notXml ? BT_('The file does not start like XML - it looks like an Excel / JSON / PDF / text file.', 'फाइल XML जैसी शुरू नहीं होती - यह Excel / JSON / PDF / टेक्स्ट लगती है।') : tally ? BT_('It is a Tally file, but it holds no ledgers, stock items or vouchers (an empty report, or a different report type).', 'यह Tally फाइल है, पर इसमें लेजर, स्टॉक आइटम या वाउचर नहीं हैं (खाली रिपोर्ट या दूसरी रिपोर्ट)।') : BT_('It is XML, but not from Tally.', 'यह XML है, पर Tally की नहीं।')}<br>${BT_('In Tally: Export → Masters (or Vouchers / Day Book) → Format: XML (Data Interchange).', 'Tally में: Export → Masters (या Vouchers / Day Book) → Format: XML (Data Interchange)।')}</div>`;
+}
+
+function tyTagsHtml_(sn){
+  const t = {}; (String(sn).match(/<[A-Za-z][\w.:-]*/g) || []).forEach(x=>{ t[x] = (t[x] || 0) + 1; });
+  const top = Object.keys(t).slice(0, 14).join(' ');
+  return top ? `<div class="subtle" style="margin-top:6px;">${BT_('First tags found in the file', 'फाइल में मिले पहले टैग')}: <code>${h_(top)}</code></div>` : '';
 }
 
 /* ---- side popup: offer to create a ledger / stock item that is not created yet ---- */
