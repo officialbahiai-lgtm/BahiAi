@@ -8211,6 +8211,7 @@ function stockForm_(id, afterSave, presetName){
       <div style="flex:1;">${fld('HSN', `<input id="sfHsn" value="${escapeHtml(d.hsn || '')}" inputmode="numeric" ${inp}>`)}</div></div>
     <div style="display:flex;gap:8px;"><div style="flex:1;">${fld('GST %', `<select id="sfGst" ${inp}>${GST_RATES.map(r=>`<option value="${r}" ${Number(d.gst) === r ? 'selected' : ''}>${r}%</option>`).join('')}</select>`)}</div>
       <div style="flex:1;">${fld('Opening qty', `<input id="sfOpen" type="number" step="any" value="${d.openQty === undefined ? '' : d.openQty}" ${inp}>`)}</div></div>
+    ${fld('MRP ₹ (optional - printed on the invoice when filled)', `<input id="sfMrp" type="number" step="any" min="0" value="${d.mrp === undefined || d.mrp === '' ? '' : d.mrp}" ${inp}>`)}
     <div style="background:#fbf7ec;border-radius:10px;padding:10px;margin:6px 0 8px;"><label style="font-size:13px;font-weight:600;">Alternate unit (optional)</label>
       <div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap;">1 <select id="sfAlt" onchange="stockAltRefresh_()" style="padding:9px;border:1px solid #d7e3ee;border-radius:8px;"><option value="">— none —</option>${unitsEnabled_().map(u=>`<option value="${u}" ${d.altUnit === u ? 'selected' : ''}>${escapeHtml(unitUi_(u))}</option>`).join('')}</select> =
       <input id="sfConv" type="number" step="any" min="0" value="${d.altConv || ''}" placeholder="e.g. 3" style="width:90px;padding:9px;border:1px solid #d7e3ee;border-radius:8px;"> <span id="sfAltBase">${escapeHtml(unitUi_(d.unit))}</span></div>
@@ -8257,7 +8258,7 @@ function stockSaveItem_(){
   const v = id=>document.getElementById(id).value;
   d.name = v('sfName').trim(); d.group = v('sfGroup') === '__new' ? '' : v('sfGroup'); d.unit = v('sfUnit'); d.hsn = v('sfHsn').trim(); d.gst = Number(v('sfGst'));
   d.openQty = v('sfOpen') === '' ? 0 : Number(v('sfOpen'));
-  d.disc = v('sfDisc') === '' ? '' : Number(v('sfDisc')); d.altUnit = v('sfAlt'); d.altConv = v('sfConv') === '' ? 0 : Number(v('sfConv'));
+  d.disc = v('sfDisc') === '' ? '' : Number(v('sfDisc')); d.altUnit = v('sfAlt'); d.altConv = v('sfConv') === '' ? 0 : Number(v('sfConv')); d.mrp = v('sfMrp') === '' ? '' : Number(v('sfMrp'));
   if(d.altUnit && !(d.altConv > 0)) return err('Please enter how many ' + v('sfUnit') + ' make one alternate unit.');
   if(d.altUnit === d.unit) return err('Alternate unit must be different from the unit.');
   d.purchaseRate = v('sfPur') === '' ? 0 : Number(v('sfPur')); d.markupPct = v('sfPct') === '' ? 0 : Number(v('sfPct')); d.saleRate = v('sfSale') === '' ? 0 : Number(v('sfSale'));
@@ -8283,7 +8284,7 @@ function acctPickItem_(i, name){
 }
 function acctApplyItem_(i, it){
   const d = acctDraft_, f = firm_(), l = d.lines[i], sale = !isPur_(d.kind);
-  l.desc = it.name; l.hsn = it.hsn || l.hsn; l.unit = it.unit || l.unit;
+  l.desc = it.name; l.hsn = it.hsn || l.hsn; l.unit = it.unit || l.unit; l.mrp = it.mrp || '';
   l.rate = sale ? (it.saleRate || '') : (it.purchaseRate || '');
   l.disc = sale && it.disc ? it.disc : l.disc;
   if(f.type === 'regular' || isPur_(d.kind)) l.gst = Number(it.gst) || 0;
@@ -9169,17 +9170,48 @@ function acctPdfBlob_(inv){
   }
   const startY = Math.max(ly, ry) + 2;
   const tax = f.type === 'regular' && inv.kind !== 'purchase';
-  const head = [['#', 'Description', 'HSN', 'Qty', 'Rate', 'Disc %', 'Taxable'].concat(tax ? ['GST %'] : [])];
-  const body = inv.lines.map((l, k)=>[k + 1, l.desc, l.hsn || '', (l.qty) + ' ' + unitEn_(l.unit || 'pcs') + (altText_(l) ? ' (' + altText_(l) + ')' : ''), inr_(l.rate), l.disc ? l.disc : '', inr_(l._tv)].concat(tax ? [l._rate + '%'] : []));
-  doc.autoTable({ startY, head, body, theme:'grid', styles:{ fontSize:8.5, cellPadding:1.6 }, headStyles:{ fillColor:[23, 60, 107] }, columnStyles:{ 0:{ cellWidth:8 }, 4:{ halign:'right' }, 6:{ halign:'right' } }, margin:{ left:M, right:M } });
+  const altOf = l=>l.altQty ? (l.altQty + ' ' + unitEn_(l.altUnit || '')) : altText_(l), mrpOf = l=>{ if(Number(l.mrp) > 0) return Number(l.mrp); const it = stockItems.find(x=>x.name.trim().toLowerCase() === String(l.desc || '').trim().toLowerCase()); return it && Number(it.mrp) > 0 ? Number(it.mrp) : 0; };
+  const hasAlt = inv.lines.some(l=>altOf(l)), hasMrp = inv.lines.some(l=>mrpOf(l) > 0);
+  const head = [['#', 'Description', 'HSN', 'Qty'].concat(hasAlt ? ['Alt Qty'] : [], hasMrp ? ['MRP'] : [], ['Rate', 'Disc %', 'Taxable'], tax ? ['GST %'] : [])];
+  const body = inv.lines.map((l, k)=>[k + 1, l.desc, l.hsn || '', (l.qty) + ' ' + unitEn_(l.unit || 'pcs')].concat(hasAlt ? [altOf(l)] : [], hasMrp ? [mrpOf(l) ? inr_(mrpOf(l)) : ''] : [], [inr_(l.rate), l.disc ? l.disc : '', inr_(l._tv)], tax ? [l._rate + '%'] : []));
+  const cs = {}; head[0].forEach((h, k)=>{ if(h === '#') cs[k] = { cellWidth:8 }; else if(['Rate', 'Taxable', 'MRP'].includes(h)) cs[k] = { halign:'right' }; });
+  doc.autoTable({ startY, head, body, theme:'grid', styles:{ fontSize:8.5, cellPadding:1.6 }, headStyles:{ fillColor:[23, 60, 107] }, columnStyles:cs, margin:{ left:M, right:M } });
+  // HSN summary in a bordered box (left), the totals stay on the right
+  let hsnEnd = 0;
+  if(tax){
+    let by = doc.lastAutoTable.finalY + 3; if(by > 240){ doc.addPage(); by = M + 2; }
+    const g = {}; inv.lines.forEach(l=>{ const k = (l.hsn || '-') + '|' + l._rate; const o = g[k] = g[k] || { hsn:l.hsn || '-', rate:l._rate, qty:0, tv:0, units:new Set() }; o.qty += Number(l.qty) || 0; o.tv += Number(l._tv) || 0; o.units.add(unitEn_(l.unit || 'pcs')); });
+    const rows = Object.values(g).sort((a, b)=>String(a.hsn).localeCompare(String(b.hsn)) || a.rate - b.rate), n2 = x=>Math.round(x * 100) / 100;
+    const body2 = rows.map(o=>[o.hsn, n2(o.qty) + (o.units.size === 1 ? ' ' + [...o.units][0] : ''), inr_(o.tv), o.rate + '%', inr_(round2_(o.tv * o.rate / 100))]);
+    const allU = new Set(); rows.forEach(o=>o.units.forEach(u=>allU.add(u)));
+    body2.push([{ content:'Total', styles:{ fontStyle:'bold' } }, { content:n2(rows.reduce((t, o)=>t + o.qty, 0)) + (allU.size === 1 ? ' ' + [...allU][0] : ''), styles:{ fontStyle:'bold' } }, { content:inr_(rows.reduce((t, o)=>t + o.tv, 0)), styles:{ fontStyle:'bold' } }, '', { content:inr_(rows.reduce((t, o)=>t + round2_(o.tv * o.rate / 100), 0)), styles:{ fontStyle:'bold' } }]);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('HSN summary', M + 2, by + 4);
+    doc.autoTable({ startY:by + 6, head:[['HSN / SAC', 'Qty', 'Taxable value', 'GST %', 'Tax']], body:body2, theme:'grid', styles:{ fontSize:7.8, cellPadding:1.2 }, headStyles:{ fillColor:[90, 110, 140] }, columnStyles:{ 2:{ halign:'right' }, 4:{ halign:'right' } }, margin:{ left:M + 1.5, right:W - (M + 110.5) }, tableWidth:109 });
+    hsnEnd = doc.lastAutoTable.finalY + 1.5; doc.setDrawColor(40, 40, 40); doc.setLineWidth(0.4); doc.rect(M, by, 112, hsnEnd - by);
+    doc.lastAutoTable.finalY = by - 3;      // the totals on the right start at the same height as the box
+    doc.setTextColor(0, 0, 0);
+  }
   let ty = doc.lastAutoTable.finalY + 5; const right = W - M, line = (a, b, bold)=>{ doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.text(a, right - 70, ty); doc.text(b, right, ty, { align:'right' }); ty += 5; };
   doc.setFontSize(9.5); line('Taxable value', inr_(inv.taxable));
   if(tax) Object.keys(inv.groups).map(Number).filter(r=>r > 0).sort((a, b)=>a - b).forEach(r=>{ const tv = inv.groups[r]; if(inv.intra){ line('CGST @ ' + (r / 2) + '%', inr_(round2_(tv * r / 200))); line('SGST @ ' + (r / 2) + '%', inr_(round2_(tv * r / 200))); } else line('IGST @ ' + r + '%', inr_(round2_(tv * r / 100))); });
   if(inv.roundOff) line('Round off', inr_(inv.roundOff));
-  doc.setFontSize(11); line('TOTAL (Rs.)', inr_(inv.total), true); doc.setFontSize(9); doc.setFont('helvetica', 'italic'); doc.text(rupeesInWords_(inv.total), M, ty + 1); ty += 8;
+  doc.setFontSize(11); line('TOTAL (Rs.)', inr_(inv.total), true); ty = Math.max(ty, hsnEnd + 3);
+  doc.setFontSize(9); doc.setFont('helvetica', 'italic'); doc.text(rupeesInWords_(inv.total), M, ty + 1); ty += 8;
   doc.setFont('helvetica', 'normal');
   if(f.type === 'composition' && inv.kind !== 'purchase'){ doc.text('Composition taxable person, not eligible to collect tax on supplies.', M, ty); ty += 5; }
   if(inv.note){ doc.text(doc.splitTextToSize('Note: ' + inv.note, 120), M, ty); ty += 6; }
+  const bk = (bizProfile && bizProfile.bank) || {};
+  if(inv.kind === 'sale' && ((bk.printBank && (bk.acno || bk.name)) || (bk.printQr && bk.upi))){
+    const lines = []; if(bk.printBank){ if(bk.name) lines.push('Bank: ' + bk.name); if(bk.holder) lines.push('A/c holder: ' + bk.holder); if(bk.acno) lines.push('A/c no.: ' + bk.acno); if(bk.ifsc) lines.push('IFSC: ' + bk.ifsc); if(bk.branch) lines.push('Branch: ' + bk.branch); if(bk.upi) lines.push('UPI: ' + bk.upi); }
+    const qrm = (bk.printQr && bk.upi && typeof QR_ !== 'undefined') ? QR_('upi://pay?pa=' + bk.upi + '&pn=' + encodeURIComponent(f.name) + (bk.qrAmt === false ? '' : '&am=' + Number(inv.total).toFixed(2)) + '&cu=INR&tn=' + encodeURIComponent('Inv ' + inv.no)) : null;
+    const bh = Math.max(qrm ? 33 : 0, lines.length * 4.6 + 9);
+    if(ty + bh > 285){ doc.addPage(); ty = M + 2; }
+    doc.setDrawColor(40, 40, 40); doc.setLineWidth(0.4); doc.rect(M, ty, 112, bh);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text(lines.length ? 'Bank details' : 'Pay by UPI', M + 2, ty + 4.5); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    lines.forEach((t, k)=>doc.text(t, M + 2, ty + 9.5 + k * 4.6));
+    if(qrm){ const n = qrm.length, size = 27, u = size / (n + 2), qx = M + 112 - size - 3, qy = ty + (bh - size) / 2; doc.setFillColor(0, 0, 0); for(let r = 0; r < n; r++) for(let c = 0; c < n; c++) if(qrm[r][c]) doc.rect(qx + (c + 1) * u, qy + (r + 1) * u, u + 0.04, u + 0.04, 'F'); doc.setFontSize(6.5); doc.text('Scan to pay (UPI)', qx + size / 2, qy + size + 2.5, { align:'center' }); }
+    ty += bh + 3; doc.setFontSize(9.5);
+  }
   doc.setFont('helvetica', 'bold'); doc.text('For ' + f.name, right, ty + 12, { align:'right' }); doc.setFont('helvetica', 'normal'); doc.text('Authorised Signatory', right, ty + 28, { align:'right' });
   if(inv.status === 'cancelled'){     // big CANCELLED stamp across the page
     doc.setPage(1);
@@ -9558,11 +9590,22 @@ let lastPE = '';
       const unit = q(el, 'BASEUNITS') || (ob.match(/[A-Za-z][\w.]*$/) || [''])[0] || unitDefault_(), par = q(el, 'PARENT'), grp = /^primary$/i.test(par) ? '' : par, hs = el.getElementsByTagName('HSNCODE')[0];
       let gst = 0; Array.from(el.getElementsByTagName('RATEDETAILS.LIST')).forEach(r=>{ if(/IGST/i.test(q(r, 'GSTRATEDUTYHEAD'))) gst = num(q(r, 'GSTRATE')); });
       addGroup(grp);
-      addItem({ id:uid(), name:n, group:grp, unit, hsn:hs ? (hs.textContent || '').trim() : '', gst, openQty:qty > 0 ? qty : '', openRate:rate || '', purchaseRate:r2_(rate), markupPct:0, saleRate:0 });
+      const au = q(el, 'ADDITIONALUNITS'), cv = num(q(el, 'CONVERSION')), dn = num(q(el, 'DENOMINATOR')), mr = el.getElementsByTagName('MRPRATE')[0];
+      const altConv = (au && lc(au) !== lc(unit) && cv > 0 && dn > 0) ? Math.round(Math.max(cv, dn) / Math.min(cv, dn) * 1000) / 1000 : 0;
+      addItem({ id:uid(), name:n, group:grp, unit, hsn:hs ? (hs.textContent || '').trim() : '', gst, openQty:qty > 0 ? qty : '', openRate:rate || '', purchaseRate:r2_(rate), markupPct:0, saleRate:0, altUnit:altConv ? au : '', altConv, mrp:mr ? (num(mr.textContent) || '') : '' });
     }
   };
 
   // ---- 2) vouchers ----
+  // "9 Pcs = 3 Box": main quantity first, then the alternate quantity
+  const parseQty_ = (s, it)=>{
+    const parts = String(s || '').split('=').map(x=>{ const m = x.trim().match(/^([\d.,]+)\s*(.*)$/); return m ? { n:num(m[1]), u:m[2].trim() } : null; }).filter(Boolean);
+    if(!parts.length) return { n:0, u:'', an:0, au:'' };
+    let a = parts[0], b = parts[1];
+    if(b && it && it.unit){ if(lc(b.u) === lc(it.unit) && lc(a.u) !== lc(it.unit)){ const t = a; a = b; b = t; } }
+    else if(!b && it && it.altUnit && Number(it.altConv) > 0 && lc(a.u) === lc(it.altUnit) && lc(a.u) !== lc(it.unit)) return { n:a.n * Number(it.altConv), u:it.unit, an:a.n, au:a.u };
+    return { n:a.n, u:a.u, an:b ? b.n : 0, au:b ? b.u : '' };
+  };
   const std = [0, 0.25, 1, 1.5, 3, 5, 12, 18, 28], near = p=>std.reduce((a, b)=>Math.abs(b - p) < Math.abs(a - p) ? b : a);
   const otherState = Object.keys(GST_STATES).find(c=>c !== f.state && c === '97') || Object.keys(GST_STATES).find(c=>c !== f.state) || '';
   const isCB = n=>{ const g = parents[lc(n)] || lgOf(n); return g === 'cash' || g === 'bank' || /^(cash|bank)\b/i.test(n); };
@@ -9585,15 +9628,15 @@ let lastPE = '';
       const lines = [];
       kids(el, ['ALLINVENTORYENTRIES.LIST', 'INVENTORYENTRIES.LIST']).forEach(ie=>{
         const nm = q(ie, 'STOCKITEMNAME'); if(!nm) return;
-        const qs = q(ie, 'BILLEDQTY') || q(ie, 'ACTUALQTY'), qty = Math.abs(num(qs)) || 1, disc = num(q(ie, 'DISCOUNT')), amount = Math.abs(num(q(ie, 'AMOUNT')));
-        const unit = ((qs.match(/[A-Za-z][A-Za-z.\/]*\s*$/) || [''])[0] || '').trim() || q(ie, 'RATE').split('/')[1] || unitDefault_();
+        const qs = q(ie, 'BILLEDQTY') || q(ie, 'ACTUALQTY'), pq = parseQty_(qs, findI(nm)), qty = Math.abs(pq.n) || 1, disc = num(q(ie, 'DISCOUNT')), amount = Math.abs(num(q(ie, 'AMOUNT')));
+        const unit = pq.u || q(ie, 'RATE').split('/')[1] || unitDefault_();
         let rate = num(q(ie, 'RATE')); if(!rate) rate = r2_(amount / ((qty * (1 - disc / 100)) || 1));
-        lines.push({ desc:nm, hsn:'', qty, unit, rate, disc, gst:0 });
+        lines.push({ desc:nm, hsn:'', qty, unit, rate, disc, gst:0, altQty:pq.an > 0 ? Math.abs(pq.an) : '', altUnit:pq.an > 0 ? pq.au : '' });
       });
       const synthetic = !lines.length; if(synthetic) lines.push({ desc:gName || (sale ? 'Sales' : 'Purchase'), hsn:'', qty:1, unit:unitDefault_(), rate:r2_(gTot), disc:0, gst:0 });
       const val = l=>l.qty * l.rate * (1 - l.disc / 100), taxable = lines.reduce((t, l)=>t + val(l), 0), taxAmt = tx.cg + tx.sg + tx.ig, pct = taxable > 0 ? near(taxAmt / taxable * 100) : 0;
       const byItem = lines.reduce((t, l)=>t + val(l) * (Number((findI(l.desc) || {}).gst) || 0) / 100, 0), useItem = !synthetic && lines.every(l=>findI(l.desc)) && Math.abs(byItem - taxAmt) < 1;
-      lines.forEach(l=>{ const it = findI(l.desc); l.gst = useItem ? (Number(it.gst) || 0) : pct; l.hsn = it && it.hsn || ''; });
+      lines.forEach(l=>{ const it = findI(l.desc); if(it && l.altQty && l.altUnit && !it.altUnit && l.qty){ it.altUnit = l.altUnit; it.altConv = Math.round(l.qty / l.altQty * 1000) / 1000; } if(it && it.mrp) l.mrp = it.mrp; l.gst = useItem ? (Number(it.gst) || 0) : pct; l.hsn = it && it.hsn || ''; });
       const pm = findP(pName) || {}, ps = tStateCode_(q(el, 'PLACEOFSUPPLY')) || pm.state || '', pst = tx.ig > 0 ? (ps && ps !== f.state ? ps : otherState) : f.state;
       const inv = { id:uid(), kind, no, date, partyName:pName || (sale ? 'Cash' : ''), partyGstin:(q(el, 'PARTYGSTIN') || pm.gstin || '').toUpperCase(), partyState:pst, pos:sale ? pst : '', reverseCharge:false, itcEligible:true, refNo:'', refDate:'', note:q(el, 'NARRATION'), status, partyAddr:pm.addr || '', shipTo:'', vehicleNo:'', dispatchThrough:'', orderNo:'', orderDate:'', otherRef:'', lines, createdAt:now, createdBy:'Tally import' };
       if(!inv.no) inv.no = nextNo(kind, false);
@@ -9748,6 +9791,14 @@ function openBizProfile(){
     <textarea id="bizAddr" rows="2" style="width:100%;" placeholder="${BT_('Shop no., market, city, PIN','दुकान नं., मार्केट, शहर, पिन')}">${escapeHtml(bizDraft_.address || '')}</textarea>
     <label style="margin-top:10px;display:block;">${BT_('Contact (phone / email / GSTIN)','संपर्क (फोन / ईमेल / GSTIN)')}</label>
     <input id="bizContact" value="${escapeHtml(bizDraft_.contact || '')}" placeholder="${BT_('e.g. 98xxxxxx10, name@gmail.com','जैसे 98xxxxxx10, name@gmail.com')}">
+    <div style="margin-top:12px;padding:8px;border:1px dashed #9bb5cc;border-radius:6px;"><b>${BT_('Bank details and UPI QR for invoices (optional)', 'इनवॉइस के लिए बैंक डिटेल और UPI QR (वैकल्पिक)')}</b>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;">
+        <input id="bizBkName" placeholder="${BT_('Bank name', 'बैंक का नाम')}" value="${escapeHtml((bizDraft_.bank || {}).name || '')}"><input id="bizBkHolder" placeholder="${BT_('Account holder', 'खाताधारक')}" value="${escapeHtml((bizDraft_.bank || {}).holder || '')}">
+        <input id="bizBkAc" placeholder="${BT_('Account no.', 'खाता नं.')}" value="${escapeHtml((bizDraft_.bank || {}).acno || '')}"><input id="bizBkIfsc" placeholder="IFSC" value="${escapeHtml((bizDraft_.bank || {}).ifsc || '')}">
+        <input id="bizBkBranch" placeholder="${BT_('Branch', 'शाखा')}" value="${escapeHtml((bizDraft_.bank || {}).branch || '')}"><input id="bizBkUpi" placeholder="UPI ID (name@bank)" value="${escapeHtml((bizDraft_.bank || {}).upi || '')}"></div>
+      <label style="display:block;margin-top:6px;"><input type="checkbox" id="bizBkPrint" ${(bizDraft_.bank || {}).printBank ? 'checked' : ''}> ${BT_('Print bank details on sale invoices', 'सेल इनवॉइस पर बैंक डिटेल छापें')}</label>
+      <label style="display:block;"><input type="checkbox" id="bizBkQr" ${(bizDraft_.bank || {}).printQr ? 'checked' : ''}> ${BT_('Print UPI QR code (needs UPI ID)', 'UPI QR कोड छापें (UPI ID चाहिए)')}</label>
+      <label style="display:block;"><input type="checkbox" id="bizBkAmt" ${(bizDraft_.bank || {}).qrAmt === false ? '' : 'checked'}> ${BT_('Put the invoice amount inside the QR', 'QR में इनवॉइस की रकम भरें')}</label></div>
     <label style="margin-top:12px;display:block;">${BT_('Logo','लोगो')}</label>
     <div style="display:flex;align-items:center;gap:12px;">
       <img id="bizLogoPrev" alt="" style="width:64px;height:64px;object-fit:contain;border:1px solid #d7dde6;border-radius:10px;background:#fff;">
@@ -9779,7 +9830,8 @@ function openBizProfile(){
     </div>
     <div style="margin-top:14px;padding-top:10px;border-top:1px dashed #d7dde6;"><div class="subtle" style="margin-bottom:6px;">${BT_('Also alter:','यह भी बदलें:')}</div><div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn-pill ghost" onclick="document.getElementById('bizOv').remove();navCtx_='';finView='open';currentTab='fin';render()">💰 ${BT_('Opening balances','ओपनिंग बैलेंस')}</button>
-      <button class="btn-pill ghost" onclick="document.getElementById('bizOv').remove();acctNumSettings_()">🔢 ${BT_('Invoice numbering','बिल नंबरिंग')}</button></div></div>
+      <button class="btn-pill ghost" onclick="document.getElementById('bizOv').remove();acctNumSettings_()">🔢 ${BT_('Invoice numbering','बिल नंबरिंग')}</button>
+      <button class="btn-pill ghost" style="color:#b00020;border-color:#b00020;" onclick="document.getElementById('bizOv').remove();delCoStart_()">🗑️ ${BT_('Delete company','कंपनी डिलीट करें')}</button></div></div>
     <button class="primary" style="margin-top:16px;" onclick="bizSave_()">💾 ${BT_('Save','सेव करें')}</button>
   </div>`;
   document.body.appendChild(ov);
@@ -9870,7 +9922,8 @@ async function bizSave_(){
     gstOut = { type:gType, gstin:(gType === 'unregistered') ? '' : gstin, state, compRate:cr, defHsn:dh, defGst:dg };
   }
   const p = { v:1, name:name.slice(0, 60), address:g('bizAddr').slice(0, 200), contact:g('bizContact').slice(0, 120),
-              logo:bizDraft_.logo || '', logoAR:bizDraft_.logoAR || 1, units:bizDraft_.units.slice(), custom:bizDraft_.custom.slice(), gst:gstOut };
+              logo:bizDraft_.logo || '', logoAR:bizDraft_.logoAR || 1, units:bizDraft_.units.slice(), custom:bizDraft_.custom.slice(), gst:gstOut,
+              bank:{ name:g('bizBkName').slice(0, 60), holder:g('bizBkHolder').slice(0, 60), acno:g('bizBkAc').slice(0, 30), ifsc:g('bizBkIfsc').toUpperCase().slice(0, 15), branch:g('bizBkBranch').slice(0, 60), upi:g('bizBkUpi').replace(/\s/g, '').slice(0, 60), printBank:!!document.getElementById('bizBkPrint').checked, printQr:!!document.getElementById('bizBkQr').checked, qrAmt:!!document.getElementById('bizBkAmt').checked } };
   const json = JSON.stringify(p);
   if(json.length > 45000){ alert('Profile is too large. Please choose a smaller logo.'); return; }
   bizApply_(p);
@@ -10986,6 +11039,137 @@ function vchChkParty_(){
   const nm = String(d.party || '').trim(), low = nm.toLowerCase();
   if(!nm || acctParties.some(p=>p.name.trim().toLowerCase() === low) || ledgerGroupOf_(nm) || low === 'cash') return tvNewPopClose_();
   tvNewPop_('ledger', nm, ()=>ledgerForm_({ name:nm, kind:d.kind === 'payment' ? 'purchase' : 'sale', after:p=>{ vchDraft_.party = p.name; vchDraft_.alloc = {}; vchForm_(); } }));
+}
+
+/* =====================  small offline QR code encoder (byte mode, error level M, versions 1-10)  ===================== */
+const QR_ = (function(){
+  const TOTAL = [0, 26, 44, 70, 100, 134, 172, 196, 242, 292, 346], ECB = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26], NB = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+  const EXP = new Array(512), LOG = new Array(256); let x = 1;
+  for(let i = 0; i < 255; i++){ EXP[i] = x; LOG[x] = i; x <<= 1; if(x & 256) x ^= 0x11D; }
+  for(let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+  const mul = (a, b)=>(a && b) ? EXP[LOG[a] + LOG[b]] : 0;
+  function rs(data, n){
+    let g = [1];
+    for(let i = 0; i < n; i++){ const ng = new Array(g.length + 1).fill(0); for(let j = 0; j < g.length; j++){ ng[j] ^= g[j]; ng[j + 1] ^= mul(g[j], EXP[i]); } g = ng; }
+    const r = new Array(n).fill(0);
+    data.forEach(b=>{ const f = b ^ r[0]; r.shift(); r.push(0); for(let j = 0; j < n; j++) r[j] ^= mul(g[j + 1], f); });
+    return r;
+  }
+  function bits(text){
+    const bytes = Array.from(unescape(encodeURIComponent(text)), c=>c.charCodeAt(0));
+    let v = 1; for(; v <= 10; v++){ const cap = TOTAL[v] - ECB[v] * NB[v]; if(bytes.length + 2 <= cap) break; }
+    if(v > 10) return null;
+    const cap = TOTAL[v] - ECB[v] * NB[v], bs = [], put = (val, n)=>{ for(let i = n - 1; i >= 0; i--) bs.push((val >> i) & 1); };
+    put(4, 4); put(bytes.length, v < 10 ? 8 : 16); bytes.forEach(b=>put(b, 8));
+    put(0, Math.min(4, cap * 8 - bs.length)); while(bs.length % 8) bs.push(0);
+    const cw = []; for(let i = 0; i < bs.length; i += 8) cw.push(parseInt(bs.slice(i, i + 8).join(''), 2));
+    for(let p = 0; cw.length < cap; p++) cw.push(p % 2 ? 0x11 : 0xEC);
+    // split in blocks, add error correction, interleave
+    const nb = NB[v], short = Math.floor(cap / nb), nl = cap % nb, blocks = [];
+    let o = 0; for(let i = 0; i < nb; i++){ const len = short + (i >= nb - nl ? 1 : 0); blocks.push(cw.slice(o, o + len)); o += len; }
+    const ecs = blocks.map(b=>rs(b, ECB[v])), out = [];
+    for(let i = 0; i < short + 1; i++) blocks.forEach(b=>{ if(i < b.length) out.push(b[i]); });
+    for(let i = 0; i < ECB[v]; i++) ecs.forEach(e=>out.push(e[i]));
+    return { v, out };
+  }
+  function fmtBits(mask){ let d = (0 << 3 | mask), r = d << 10; for(let i = 14; i >= 10; i--) if((r >> i) & 1) r ^= 0x537 << (i - 10); return ((d << 10) | r) ^ 0x5412; }
+  function verBits(v){ let r = v << 12; for(let i = 17; i >= 12; i--) if((r >> i) & 1) r ^= 0x1F25 << (i - 12); return (v << 12) | r; }
+  function build(v, data, mask){
+    const n = 17 + 4 * v, m = Array.from({ length:n }, ()=>new Array(n).fill(false)), fn = Array.from({ length:n }, ()=>new Array(n).fill(false));
+    const set = (r, c, val)=>{ if(r >= 0 && c >= 0 && r < n && c < n){ m[r][c] = val; fn[r][c] = true; } };
+    const finder = (r, c)=>{ for(let dy = -1; dy <= 7; dy++) for(let dx = -1; dx <= 7; dx++){ const d = (dy >= 0 && dy <= 6 && (dx === 0 || dx === 6)) || (dx >= 0 && dx <= 6 && (dy === 0 || dy === 6)) || (dy >= 2 && dy <= 4 && dx >= 2 && dx <= 4); set(r + dy, c + dx, d); } };
+    finder(0, 0); finder(0, n - 7); finder(n - 7, 0);
+    for(let i = 8; i < n - 8; i++){ set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    const al = ALIGN[v]; al.forEach((r, i)=>al.forEach((c, j)=>{ if((i === 0 && j === 0) || (i === 0 && j === al.length - 1) || (i === al.length - 1 && j === 0)) return; for(let dy = -2; dy <= 2; dy++) for(let dx = -2; dx <= 2; dx++) set(r + dy, c + dx, Math.max(Math.abs(dy), Math.abs(dx)) !== 1); }));
+    // reserve format + version areas
+    for(let i = 0; i < 9; i++){ if(i === 6) continue; set(8, i, false); set(i, 8, false); } for(let i = 0; i < 8; i++){ set(8, n - 1 - i, false); set(n - 1 - i, 8, false); }
+    set(n - 8, 8, true);
+    if(v >= 7){ const vb = verBits(v); for(let i = 0; i < 18; i++){ const b = ((vb >> i) & 1) === 1, a = Math.floor(i / 3), c = n - 11 + (i % 3); set(a, c, b); set(c, a, b); } }
+    // data
+    const bitsArr = []; data.forEach(b=>{ for(let i = 7; i >= 0; i--) bitsArr.push((b >> i) & 1); });
+    let bi = 0, up = true;
+    for(let col = n - 1; col > 0; col -= 2){
+      if(col === 6) col--;
+      for(let k = 0; k < n; k++){
+        const r = up ? n - 1 - k : k;
+        for(let dc = 0; dc < 2; dc++){
+          const c = col - dc; if(fn[r][c]) continue;
+          let bit = bi < bitsArr.length ? bitsArr[bi++] === 1 : false;
+          const mk = [(r + c) % 2 === 0, r % 2 === 0, c % 3 === 0, (r + c) % 3 === 0, (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0, (r * c) % 2 + (r * c) % 3 === 0, ((r * c) % 2 + (r * c) % 3) % 2 === 0, ((r + c) % 2 + (r * c) % 3) % 2 === 0][mask];
+          m[r][c] = bit !== mk;
+        }
+      }
+      up = !up;
+    }
+    // format info
+    const f = fmtBits(mask), bit = i=>((f >> i) & 1) === 1;
+    for(let i = 0; i <= 5; i++) m[i][8] = bit(i); m[7][8] = bit(6); m[8][8] = bit(7); m[8][7] = bit(8); for(let i = 9; i < 15; i++) m[8][14 - i] = bit(i);
+    for(let i = 0; i < 8; i++) m[8][n - 1 - i] = bit(i); for(let i = 8; i < 15; i++) m[n - 15 + i][8] = bit(i);
+    m[n - 8][8] = true;
+    return m;
+  }
+  function penalty(m){
+    const n = m.length; let p = 0;
+    for(let r = 0; r < n; r++){ for(const line of [m[r], m.map(x=>x[r])]){ let run = 1; for(let i = 1; i < n; i++){ if(line[i] === line[i - 1]) run++; else { if(run >= 5) p += run - 2; run = 1; } } if(run >= 5) p += run - 2; } }
+    for(let r = 0; r < n - 1; r++) for(let c = 0; c < n - 1; c++) if(m[r][c] === m[r][c + 1] && m[r][c] === m[r + 1][c] && m[r][c] === m[r + 1][c + 1]) p += 3;
+    let dark = 0; m.forEach(r=>r.forEach(x=>{ if(x) dark++; })); p += Math.floor(Math.abs(dark * 20 - n * n * 10) / (n * n)) * 10;
+    return p;
+  }
+  return function(text, forceMask){
+    const b = bits(String(text)); if(!b) return null;
+    let best = null, bp = 1e9; for(let k = 0; k < 8; k++){ if(forceMask !== undefined && k !== forceMask) continue; const m = build(b.v, b.out, k), p = penalty(m); if(p < bp){ bp = p; best = m; } }
+    return best;
+  };
+})();
+
+/* =====================  DELETE COMPANY: yes/no, yes/no, compulsory offline backup, final agree  ===================== */
+let delCoStep_ = 0, delCoBacked_ = false;
+function delCoStart_(){
+  if(!isOwnerUser_()) return alert(BT_('Only the owner can delete the company.', 'सिर्फ ओनर कंपनी डिलीट कर सकता है।'));
+  delCoStep_ = 1; delCoBacked_ = false; delCoPaint_();
+}
+function delCoClose_(){ const o = document.getElementById('delCoOv'); if(o) o.remove(); delCoStep_ = 0; }
+function delCoPaint_(msg){
+  let ov = document.getElementById('delCoOv');
+  if(!ov){ ov = document.createElement('div'); ov.id = 'delCoOv'; ov.className = 'gw-ov'; ov.style.zIndex = 9800; document.body.appendChild(ov); }
+  const nm = h_(COMPANY_NAME), yn = (yes, no)=>`<div class="tv-bottom" style="justify-content:flex-end;"><button class="ok" style="background:#b00020;" onclick="${yes}">${BT_('Yes', 'हां')}</button><button onclick="delCoClose_()">${BT_('No', 'नहीं')}</button></div>`;
+  let body = '';
+  if(delCoStep_ === 1) body = `<div style="padding:16px;font-size:16px;">${BT_('Do you want to delete your company', 'क्या आप अपनी कंपनी डिलीट करना चाहते हैं')} <b>${nm}</b>?</div>${yn('delCoStep_=2;delCoPaint_()')}`;
+  else if(delCoStep_ === 2) body = `<div style="padding:16px;font-size:16px;">${BT_('Are you ready to delete the company? All its entries, ledgers, stock and settings will be removed from this app.', 'क्या आप कंपनी डिलीट करने के लिए तैयार हैं? इसकी सारी एंट्री, लेजर, स्टॉक और सेटिंग इस ऐप से हट जाएंगी।')}</div>${yn('delCoStep_=3;delCoPaint_()')}`;
+  else if(delCoStep_ === 3) body = `<div style="padding:16px;"><div class="msg err"><b>${BT_('Backup is compulsory.', 'बैकअप जरूरी है।')}</b> ${BT_('Download the backup file to this device first. Keep it safe: it is the only copy after deletion.', 'पहले बैकअप फाइल इस डिवाइस में डाउनलोड करें। इसे संभालकर रखें: डिलीट के बाद यही अकेली कॉपी होगी।')}</div>
+      <button class="primary" style="margin-top:10px;" onclick="delCoBackup_()">⬇️ ${BT_('Download backup (offline file)', 'बैकअप डाउनलोड करें (ऑफलाइन फाइल)')}</button>
+      <div id="delCoMsg" style="margin-top:8px;">${msg || ''}</div></div>
+      <div class="tv-bottom" style="justify-content:flex-end;"><button class="ok" ${delCoBacked_ ? '' : 'disabled style="opacity:.4;cursor:not-allowed;"'} onclick="if(delCoBacked_){delCoStep_=4;delCoPaint_();}">${BT_('Next', 'आगे')}</button><button onclick="delCoClose_()">${BT_('Cancel', 'रद्द करें')}</button></div>`;
+  else if(delCoStep_ === 4) body = `<div style="padding:16px;font-size:16px;"><b>${BT_('Agree to delete', 'डिलीट के लिए सहमत हैं')}</b><br>${BT_('The company and all its data will be deleted now. This cannot be undone.', 'कंपनी और उसका सारा डेटा अभी डिलीट हो जाएगा। इसे वापस नहीं किया जा सकता।')}</div>${yn('delCoRun_()')}`;
+  else if(delCoStep_ === 5) body = `<div style="padding:24px;text-align:center;font-size:16px;">⏳ ${BT_('Deleting… please wait', 'डिलीट हो रहा है… कृपया रुकें')}</div>`;
+  ov.innerHTML = `<div class="gw-box" style="max-width:520px;"><div class="gw-box-h" style="background:#7a0f1f;"><b>🗑️ ${BT_('Delete company', 'कंपनी डिलीट करें')}</b>${delCoStep_ < 5 ? '<button onclick="delCoClose_()">✕</button>' : ''}</div>${body}</div>`;
+}
+async function delCoBackup_(){
+  try{
+    delCoMsg_(`<div class="msg">${BT_('Preparing backup…', 'बैकअप तैयार हो रहा है…')}</div>`);
+    const data = await bkCollect_(false);
+    data.full = { acctVouchers:acctVouchers, stockItems:stockItems, stockGroups:stockGroups, acctLedgers:acctLedgers, acctOpening:acctOpening, acctNumbering:acctNumbering, companyProfile:bizProfile };
+    data.note = 'Taken before deleting the company. Catalog photos stored online are not inside this file.';
+    bkDownload_(new Blob([JSON.stringify(data)], { type:'application/json' }), 'FULL-' + bkBase_() + '.json');
+    bkMarkDone_(); delCoBacked_ = true; delCoPaint_(`<div class="msg ok">✅ ${BT_('Backup downloaded. Please check that the file is saved on this device, then press Next.', 'बैकअप डाउनलोड हो गया। देख लें कि फाइल इस डिवाइस में सेव है, फिर आगे दबाएं।')}</div>`);
+  }catch(e){ console.error(e); delCoMsg_(`<div class="msg err">${BT_('Backup failed. Deletion is blocked until a backup is made.', 'बैकअप नहीं बना। बैकअप बने बिना डिलीट नहीं होगा।')}</div>`); }
+}
+function delCoMsg_(h){ const m = document.getElementById('delCoMsg'); if(m) m.innerHTML = h; }
+async function delCoRun_(){
+  if(!delCoBacked_ || !isOwnerUser_()) return;
+  delCoStep_ = 5; delCoPaint_();
+  try{
+    bookings = []; activityLog = []; catalog = []; acctInvoices = []; acctParties = []; acctVouchers = []; stockItems = []; stockGroups = []; acctLedgers = {}; acctOpening = {}; acctNumbering = {};
+    await saveData(); await saveActivity(); await saveCatalog(); acctSave_(); stockSave_(); vchSave_(); finSaveSettings_();
+    await storageSet('acctNumbering', '{}');
+    bizApply_({}); await storageSet('companyProfile', '{}');
+    try{ localStorage.removeItem('ssa_proAcct'); }catch(e){}
+    for(let i = 0; i < 40 && (typeof pushInFlight_ !== 'undefined' && pushInFlight_.size); i++) await new Promise(r=>setTimeout(r, 500));   // let the online copy finish clearing
+  }catch(e){ console.error(e); }
+  delCoClose_(); currentTab = 'dashboard';
+  alert(BT_('The company and its data have been deleted from this app.', 'कंपनी और उसका डेटा इस ऐप से डिलीट हो गया।'));
+  location.reload();
 }
 
 
