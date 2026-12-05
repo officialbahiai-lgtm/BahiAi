@@ -6269,17 +6269,18 @@ let catSearch = '', catSel = new Set(), catEditId = null, catFile = null, catSho
 function catGridHtml_(){
   if(driveOk_ === null && sb && sbFirmId_()){ driveOk_ = false; driveStatus_().then(()=>{ if(driveOk_) render(); }); }
   const q = catSearch.trim().toLowerCase();
-  const list = catalog.filter(c=>!q || (c.name + ' ' + (c.sizes||'') + ' ' + (c.brand||'')).toLowerCase().includes(q));
+  const list = catalog.filter(c=>(!window.catViewOk_ || catViewOk_(c)) && (!q || (c.name + ' ' + (c.sizes||'') + ' ' + (c.brand||'')).toLowerCase().includes(q)));
   const total = list.length; list.splice(catShow);
   if(!list.length) return `<div class="empty">${catalog.length ? 'No design found' : 'No designs yet — tap “ADD NEW DESIGN” to upload your first photo'}</div>`;
   return `<div class="cat-grid">${list.map(c=>`
     <div class="cat-card ${c.hidden ? 'hid' : ''}" onclick="openCatForm('${c.id}')">
       <label class="cat-chk" onclick="event.stopPropagation()"><input type="checkbox" ${catSel.has(c.id) ? 'checked' : ''} onchange="toggleCatSel('${c.id}', this.checked)"></label>
       <div class="cat-img"><img data-cid="${c.id}" alt=""></div>
-      <div class="cat-meta"><div class="cat-rate">Rate: ${catRate_(c)}</div><div class="cat-name">${escapeHtml(catTitle_(c))}</div>${catDateTxt_(c.createdAt) ? `<div class="subtle">📅 ${catDateTxt_(c.createdAt)}</div>` : ''}${c.hidden ? '<div class="subtle">Hidden from customers</div>' : (c.hideFor && c.hideFor.length ? `<div class="subtle">Hidden from ${c.hideFor.length} customer${c.hideFor.length > 1 ? 's' : ''}</div>` : '')}</div>
+      <div class="cat-meta"><div class="cat-rate">Rate: ${catRate_(c)}</div>${window.catStockHtml_ ? catStockHtml_(c) : ''}<div class="cat-name">${escapeHtml(catTitle_(c))}</div>${catDateTxt_(c.createdAt) ? `<div class="subtle">📅 ${catDateTxt_(c.createdAt)}</div>` : ''}${c.hidden ? '<div class="subtle">Hidden from customers</div>' : (c.hideFor && c.hideFor.length ? `<div class="subtle">Hidden from ${c.hideFor.length} customer${c.hideFor.length > 1 ? 's' : ''}</div>` : '')}</div>
     </div>`).join('')}</div>${total > list.length ? `<div style="text-align:center;margin:14px 0"><button class="btn-pill ghost" onclick="catShow+=150;onCatSearch(catSearch)">Show more (${total - list.length} more)</button></div>` : ''}`;
 }
 function renderCatalog(main){
+  try{ window.catSyncRates_ && catSyncRates_(); }catch(e){}
   main.innerHTML = `
     <div class="cat-bar">
       <input id="catSearchInp" class="filter-input" placeholder="Search design / size / brand" value="${escapeHtml(catSearch)}" oninput="catShow=150;onCatSearch(this.value)">
@@ -6288,6 +6289,7 @@ function renderCatalog(main){
       ${isOwnerUser_() ? `<button class="btn-pill ghost" onclick="driveConnectBtn_()">${driveOk_ ? '✅ Drive connected' : '🔗 Connect Google Drive'}</button>` : ''}
       ${canCatFreeze_() ? `<button class="btn-pill ghost" onclick="openCatFreeze()">👥 Customer Photos</button>` : ''}
       ${catDateBtn_()}
+      ${window.catToolbarHtml_ ? catToolbarHtml_() : ''}
       ${catSel.size ? `<button class="btn-pill" style="background:#25D366;color:#063" onclick="catSendPhotos()">📷 Send ${catSel.size} photo${catSel.size > 1 ? 's' : ''} on WhatsApp</button><button class="btn-pill alt" onclick="openCatShare(true)">Share ${catSel.size} selected link</button>${canCurrentUserDelete() ? `<button class="btn-pill" style="background:#c0392b;color:#fff" onclick="deleteSelectedCatDesigns()">🗑️ Delete ${catSel.size}</button>` : ''}<button class="btn-pill ghost" onclick="catSel.clear();render()">Clear</button>` : ''}
     </div>
     <div id="catGrid">${catGridHtml_()}</div>
@@ -7107,7 +7109,7 @@ function renderDashboard(main){
   const lastSync = lastSyncAt_ ? lastSyncAt_.toLocaleString('en-IN', { month:'short', day:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' }) : '—';
   const trendRows = cur.ord;
   main.innerHTML = `
-    <div class="dash-bar">${canAccessTab('acctHub') ? `<button class="btn-pill ghost" id="proBtn" style="margin-right:auto;" onclick="proToggle_()">${proAcct_ ? '🟢 Use Easy Accounting' : '🏛️ Use Professional Accounting'}</button>` : ''}<span>Last sync: ${lastSync}</span>${isOwnerUser_() ? '<button class="btn-pill alt" onclick="openBizProfile()">🏢 Alter Company</button>' : ''}<button class="btn-pill" onclick="dashRefresh_()">⟳ Refresh</button></div>
+    <div class="dash-bar">${canAccessTab('acctHub') ? `<button class="btn-pill ghost" id="proBtn" style="margin-right:auto;" onclick="proToggle_()">${(window.proIsOn_ && proIsOn_()) ? '🟢 Use Easy Accounting' : '🏛️ Use Professional Accounting'}</button>` : ''}<span>Last sync: ${lastSync}</span>${isOwnerUser_() ? '<button class="btn-pill alt" onclick="openBizProfile()">🏢 Alter Company</button>' : ''}<button class="btn-pill" onclick="dashRefresh_()">⟳ Refresh</button></div>
     <div class="dash-hero">
       <div class="dash-head"><h2>Business Overview</h2>
         <select class="pill-select" onchange="dashPeriod=this.value;render()">${DASH_PERIODS.map(p=>`<option value="${p[0]}" ${p[0] === dashPeriod ? 'selected' : ''}>${p[1]}</option>`).join('')}</select></div>
@@ -7273,6 +7275,7 @@ function pubId_(){
 }
 function pubVisible_(c){
   if(c.hidden) return false;
+  if(window.catIsFinished_ && catIsFinished_(c)) return false;     // finished (stock 0) designs are not shown to customers
   if(catLoginOn_() && !pubDev_() && !isCustomerUser_()) return false;   // nothing shows before the Google sign-in is done (approved app customers are already signed in)
   // Owner paused this app-customer's catalog updates: they keep seeing every design added up to the pause moment, but nothing newer
   if(isCustomerUser_()){
@@ -7871,7 +7874,7 @@ function acctNumSave_(){
     if(pre.length + Math.max(String(st).length, dg) > 16){ msg.innerHTML = '<div class="msg err">Number is too long (maximum 16 characters in all).</div>'; return; }
     out[k] = { prefix:pre, start:st, digits:dg };
   }
-  out.__mode = (acctNumbering && acctNumbering.__mode) || {};
+  Object.keys(acctNumbering || {}).filter(k=>k.indexOf('__') === 0).forEach(k=>{ out[k] = acctNumbering[k]; });
   acctNumbering = out;
   try{ localStorage.setItem('ssa_acctNumbering', JSON.stringify(out)); storageSet('acctNumbering', JSON.stringify(out)); }catch(e){}
   document.getElementById('numOv').remove(); render();
@@ -8954,7 +8957,7 @@ function acctRowTally_(l, i, taxCol){
   const c = col=>`data-r="${i}" data-c="${col}"`;
   const unit = unitSelectHtml_('', l.unit || 'pcs', '', `acctLine_(${i},'unit',this.value)`).replace('<select', `<select ${c('unit')}`);
   return `<tr><td style="width:34px;text-align:center;">${i + 1}</td>
-    <td style="min-width:240px;"><input ${c('desc')} list="stockItemList" value="${escapeHtml(l.desc)}" oninput="acctLine_(${i},'desc',this.value)" onchange="acctPickItem_(${i},this.value)"></td>
+    <td style="min-width:240px;"><input ${c('desc')} list="stockItemList" value="${escapeHtml(l.desc)}" oninput="acctLine_(${i},'desc',this.value)" onchange="acctPickItem_(${i},this.value);window.catCellRefresh_&&catCellRefresh_(${i})"></td>
     <td style="width:110px;"><input ${c('hsn')} value="${escapeHtml(l.hsn)}" inputmode="numeric" oninput="acctLine_(${i},'hsn',this.value)"></td>
     ${taxCol ? `<td style="width:86px;"><select ${c('gst')} onchange="acctLine_(${i},'gst',this.value)">${GST_RATES.map(r=>`<option value="${r}" ${Number(l.gst) === r ? 'selected' : ''}>${r}%</option>`).join('')}</select></td>` : ''}
     <td style="width:96px;"><input ${c('qty')} type="number" step="any" value="${l.qty}" oninput="acctLine_(${i},'qty',this.value)"></td>
@@ -8962,6 +8965,7 @@ function acctRowTally_(l, i, taxCol){
     <td style="width:84px;">${unit}</td>
     <td style="width:84px;"><input ${c('disc')} type="number" step="any" value="${l.disc}" oninput="acctLine_(${i},'disc',this.value)"></td>
     <td id="alt_${i}" style="width:90px;text-align:center;color:#7a5b00;font-weight:600;"></td>
+    ${(window.catTrack_ && catTrack_() && acctDraft_.kind === 'purchase') ? `<td id="catc_${i}" style="width:110px;text-align:center;">${catCellHtml_(l.desc, i)}</td>` : ''}
     <td class="amt" id="amt_${i}" style="width:120px;"></td>
     <td style="width:30px;text-align:center;">${acctDraft_.lines.length > 1 ? `<button class="x" onclick="acctDelLine_(${i})">✕</button>` : ''}</td></tr>`;
 }
@@ -8986,9 +8990,9 @@ function acctFormTally_(){
       <label style="width:auto;">${BT_('State','राज्य')}</label><select onchange="acctDraft_.partyState=this.value;acctCalc_()">${acctStateOpts_(d.partyState)}</select>
       ${sale ? `<label style="width:auto;">${BT_('Place of supply','सप्लाई का स्थान')}</label><select onchange="acctDraft_.pos=this.value;acctCalc_()">${acctStateOpts_(d.pos || d.partyState || f.state)}</select>` : ''}</div>
     <details class="tv-det"><summary>${BT_('More details (address, ship to, vehicle, order ref ...)','और विवरण (पता, डिलीवरी, गाड़ी, ऑर्डर ...)')}</summary>${more}</details>
-    <div class="tv-grid"><table class="tv-tbl" id="tvTbl" onkeydown="tvEnter_(event)"><thead><tr><th>SL</th><th>Name of Item</th><th>HSN/SAC</th>${taxCol ? '<th>GST %</th>' : ''}<th>Quantity</th><th>Rate</th><th>per</th><th>Disc %</th><th>Alt. unit</th><th style="text-align:right;">Amount</th><th></th></tr></thead>
+    <div class="tv-grid"><table class="tv-tbl" id="tvTbl" onkeydown="tvEnter_(event)"><thead><tr><th>SL</th><th>Name of Item</th><th>HSN/SAC</th>${taxCol ? '<th>GST %</th>' : ''}<th>Quantity</th><th>Rate</th><th>per</th><th>Disc %</th><th>Alt. unit</th>${(window.catTrack_ && catTrack_() && d.kind === 'purchase') ? '<th>Catalogue</th>' : ''}<th style="text-align:right;">Amount</th><th></th></tr></thead>
       <tbody>${d.lines.map((l, i)=>acctRowTally_(l, i, taxCol)).join('')}</tbody>
-      <tfoot><tr><td colspan="${taxCol ? 4 : 3}" style="text-align:right;font-weight:700;">Total</td><td id="tvQty" style="font-weight:700;padding:6px;"></td><td colspan="4"></td><td class="amt" id="tvSum"></td><td></td></tr></tfoot></table></div>
+      <tfoot><tr><td colspan="${taxCol ? 4 : 3}" style="text-align:right;font-weight:700;">Total</td><td id="tvQty" style="font-weight:700;padding:6px;"></td><td colspan="${(window.catTrack_ && catTrack_() && d.kind === 'purchase') ? 5 : 4}"></td><td class="amt" id="tvSum"></td><td></td></tr></tfoot></table></div>
     <div style="margin-top:6px;"><button class="btn-pill ghost" onclick="tvFocusNext_={r:acctDraft_.lines.length,c:'desc'};acctAddLine_()">＋ ${BT_('Add item','आइटम जोड़ें')}</button> <button class="btn-pill ghost" onclick="acctNewItem_()">＋ ${BT_('New stock item','नया स्टॉक आइटम')} (Alt+C)</button></div>
     ${fld(BT_('Narration','नैरेशन'), `<input class="tv-nar" style="flex:1;max-width:620px;" value="${escapeHtml(d.note || '')}" oninput="acctDraft_.note=this.value">`)}
     <div id="acctTot" class="acct-tot"></div><div id="acctMsg"></div>`;
@@ -9125,6 +9129,7 @@ function acctSaveInvoice_(){
   const ov = document.getElementById('acctOv'); if(ov) ov.remove();
   render();
   try{ gstChkRefresh_(); }catch(e){}
+  try{ window.catFlushPending_ && catFlushPending_(); }catch(e){}
   if(d.kind !== 'purchase' && i < 0 && confirm(BT_('Saved. Make the PDF now?', 'सेव हो गया। अभी PDF बनाएं?'))) acctPdf_(d.id);
 }
 function acctCancel_(id){
@@ -9172,10 +9177,13 @@ function acctPdfBlob_(inv){
   const tax = f.type === 'regular' && inv.kind !== 'purchase';
   const altOf = l=>l.altQty ? (l.altQty + ' ' + unitEn_(l.altUnit || '')) : altText_(l), mrpOf = l=>{ if(Number(l.mrp) > 0) return Number(l.mrp); const it = stockItems.find(x=>x.name.trim().toLowerCase() === String(l.desc || '').trim().toLowerCase()); return it && Number(it.mrp) > 0 ? Number(it.mrp) : 0; };
   const hasAlt = inv.lines.some(l=>altOf(l)), hasMrp = inv.lines.some(l=>mrpOf(l) > 0);
-  const head = [['#', 'Description', 'HSN', 'Qty'].concat(hasAlt ? ['Alt Qty'] : [], hasMrp ? ['MRP'] : [], ['Rate', 'Disc %', 'Taxable'], tax ? ['GST %'] : [])];
-  const body = inv.lines.map((l, k)=>[k + 1, l.desc, l.hsn || '', (l.qty) + ' ' + unitEn_(l.unit || 'pcs')].concat(hasAlt ? [altOf(l)] : [], hasMrp ? [mrpOf(l) ? inr_(mrpOf(l)) : ''] : [], [inr_(l.rate), l.disc ? l.disc : '', inr_(l._tv)], tax ? [l._rate + '%'] : []));
-  const cs = {}; head[0].forEach((h, k)=>{ if(h === '#') cs[k] = { cellWidth:8 }; else if(['Rate', 'Taxable', 'MRP'].includes(h)) cs[k] = { halign:'right' }; });
-  doc.autoTable({ startY, head, body, theme:'grid', styles:{ fontSize:8.5, cellPadding:1.6 }, headStyles:{ fillColor:[23, 60, 107] }, columnStyles:cs, margin:{ left:M, right:M } });
+  const hasPh = !!(window.catThumbOf_ && inv.kind === 'sale' && inv.lines.some(l=>catThumbOf_(l.desc)));
+  const head = [['#'].concat(hasPh ? ['Photo'] : [], ['Description', 'HSN', 'Qty'], hasAlt ? ['Alt Qty'] : [], hasMrp ? ['MRP'] : [], ['Rate', 'Disc %', 'Taxable'], tax ? ['GST %'] : [])];
+  const body = inv.lines.map((l, k)=>[k + 1].concat(hasPh ? [''] : [], [l.desc, l.hsn || '', (l.qty) + ' ' + unitEn_(l.unit || 'pcs')], hasAlt ? [altOf(l)] : [], hasMrp ? [mrpOf(l) ? inr_(mrpOf(l)) : ''] : [], [inr_(l.rate), l.disc ? l.disc : '', inr_(l._tv)], tax ? [l._rate + '%'] : []));
+  const cs = {}; head[0].forEach((h, k)=>{ if(h === '#') cs[k] = { cellWidth:8 }; else if(h === 'Photo') cs[k] = { cellWidth:17 }; else if(['Rate', 'Taxable', 'MRP'].includes(h)) cs[k] = { halign:'right' }; });
+  doc.autoTable({ startY, head, body, theme:'grid', styles:{ fontSize:8.5, cellPadding:1.6 }, headStyles:{ fillColor:[23, 60, 107] }, columnStyles:cs, margin:{ left:M, right:M },
+    didParseCell:d=>{ if(hasPh && d.section === 'body') d.cell.styles.minCellHeight = 16; },
+    didDrawCell:d=>{ if(hasPh && d.section === 'body' && d.column.index === 1){ const t = catThumbOf_((inv.lines[d.row.index] || {}).desc); if(t){ try{ doc.addImage(t, 'JPEG', d.cell.x + 1.5, d.cell.y + 1.5, 14, 14); }catch(e){} } } } });
   // HSN summary in a bordered box (left), the totals stay on the right
   let hsnEnd = 0;
   if(tax){
@@ -9227,6 +9235,7 @@ async function acctPdf_(id){
   const inv = acctInvoices.find(x=>x.id === id); if(!inv) return;
   if(!(window.jspdf && window.jspdf.jsPDF)){ alert(BT_('PDF tool is not loaded. Check internet and try again.', 'PDF टूल लोड नहीं हुआ। इंटरनेट देखकर फिर कोशिश करें।')); return; }
   try{
+    try{ if(window.catThumbWarm_) await catThumbWarm_(inv); }catch(e){}
     const blob = acctPdfBlob_(inv), name = String(inv.no).replace(/[^A-Za-z0-9\-_]+/g, '_') + '.pdf';
     const file = (typeof File !== 'undefined') ? new File([blob], name, { type:'application/pdf' }) : null;
     if(file && navigator.canShare && navigator.canShare({ files:[file] })){ try{ await navigator.share({ files:[file], title:inv.no }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
@@ -10517,6 +10526,7 @@ function vnumSave_(){
   try{ localStorage.setItem('ssa_acctNumbering', JSON.stringify(acctNumbering)); storageSet('acctNumbering', JSON.stringify(acctNumbering)); }catch(e){}
   document.getElementById('vnOv').remove(); render();
 }
+function proIsOn_(){ return !!proAcct_; }
 
 /* =====================================================================
    FINANCIAL REPORTS - two-sided Balance Sheet and Profit & Loss
@@ -11171,6 +11181,122 @@ async function delCoRun_(){
   alert(BT_('The company and its data have been deleted from this app.', 'कंपनी और उसका डेटा इस ऐप से डिलीट हो गया।'));
   location.reload();
 }
+
+/* =====================  CATALOGUE <-> SALE / PURCHASE / STOCK  ===================== */
+function catTrack_(){ return !!(acctNumbering && acctNumbering.__cat); }
+function catTrackToggle_(){
+  if(!acctNumbering || typeof acctNumbering !== 'object') acctNumbering = {};
+  acctNumbering.__cat = !catTrack_(); if(!acctNumbering.__cat) catView_ = 'act';
+  try{ localStorage.setItem('ssa_acctNumbering', JSON.stringify(acctNumbering)); storageSet('acctNumbering', JSON.stringify(acctNumbering)); }catch(e){}
+  render();
+}
+let catView_ = 'act', catPendImg_ = {}, catSM_ = null, catSMt_ = 0;
+function catLinked_(name){ const k = lc_(name); return k ? catalog.find(c=>c.stockKey === k) : null; }
+function catStockMap_(){
+  if(catSM_ && Date.now() - catSMt_ < 700) return catSM_;
+  const m = {}; try{ stockCalc_().forEach(r=>{ m[lc_(r.name)] = r; }); }catch(e){}
+  catSM_ = m; catSMt_ = Date.now(); return m;
+}
+function catIsFinished_(c){ if(!catTrack_() || !c || !c.stockKey) return false; const r = catStockMap_()[c.stockKey]; return !!r && r.close <= 0; }
+function catViewOk_(c){ if(!catTrack_()) return true; const f = catIsFinished_(c); return catView_ === 'fin' ? f : !f; }
+function catStockHtml_(c){
+  if(!catTrack_() || !c.stockKey || !isOwnerUser_()) return '';
+  const r = catStockMap_()[c.stockKey]; if(!r) return '';
+  return `<div class="subtle" style="font-weight:700;color:#1e6b3a;">${BT_('Stock', 'स्टॉक')}: ${Math.round(r.close * 100) / 100} ${h_(r.unit || '')}</div>`;
+}
+function catFinList_(){ return catalog.filter(c=>catIsFinished_(c)); }
+function catToolbarHtml_(){
+  if(!isOwnerUser_()) return '';
+  const on = catTrack_(), n = on ? catFinList_().length : 0;
+  let h = `<button class="btn-pill ${on ? 'ghost' : 'alt'}" onclick="catTrackToggle_()">${on ? '🛑 Don\'t Track catalogue with Sale purchase' : '📦 Track catalogue with sale purchase Stock'}</button>`;
+  if(on){
+    h += catView_ === 'fin'
+      ? `<button class="btn-pill" onclick="catView_='act';render()">← ${BT_('Active catalogue', 'चालू कैटलॉग')}</button><button class="btn-pill ghost" style="color:#b00020;border-color:#b00020;" onclick="catFinDel_(false)">🗑️ ${BT_('Delete selected', 'चुने हुए डिलीट करें')}</button><button class="btn-pill ghost" style="color:#b00020;border-color:#b00020;" onclick="catFinDel_(true)">🗑️ ${BT_('Delete all', 'सब डिलीट करें')}</button>`
+      : `<button class="btn-pill ghost" onclick="catView_='fin';catSel.clear();render()">📁 ${BT_('Finished catalogue', 'Finished catalogue')} (${n})</button>`;
+  }
+  return h;
+}
+function catFinDel_(all){
+  const fin = catFinList_(); catSel = new Set(all ? fin.map(c=>c.id) : [...catSel].filter(id=>fin.some(c=>c.id === id)));
+  if(!catSel.size) return alert(BT_('Select the catalogues to delete first.', 'पहले डिलीट करने वाले कैटलॉग चुनें।'));
+  if(all && !confirm(BT_('Delete ALL ' + fin.length + ' finished catalogues permanently?', 'सभी ' + fin.length + ' finished कैटलॉग हमेशा के लिए डिलीट करें?'))) return;
+  deleteSelectedCatDesigns();
+}
+/* selling price of the stock item -> catalogue rate */
+function catSyncRates_(){
+  if(!catTrack_()) return; let ch = false;
+  catalog.forEach(c=>{ if(!c.stockKey) return; const si = stockItems.find(x=>lc_(x.name) === c.stockKey); if(!si) return; const r = Number(si.saleRate) > 0 ? String(Number(si.saleRate)) : ''; if(r && String(c.rate) !== r){ c.rate = r; ch = true; } });
+  if(ch) saveCatalog();
+}
+/* ---- purchase entry: the Catalogue column ---- */
+function catCellHtml_(name, i){
+  const k = lc_(name); if(!k) return '<span class="subtle">-</span>';
+  if(catPendImg_[k]) return `<a style="color:#1e8449;font-weight:700;cursor:pointer;" onclick="catPickOpen_(${i})">✔ ${BT_('Ready', 'तैयार')}</a>`;
+  const c = catLinked_(name); if(c && (c.fileId || c.parts)) return `<a style="color:#1e8449;cursor:pointer;" onclick="catPickOpen_(${i})">✔ ${BT_('In catalogue', 'कैटलॉग में')}</a>`;
+  return `<a style="color:#0b5ed7;text-decoration:underline;cursor:pointer;" onclick="catPickOpen_(${i})">upload</a>`;
+}
+function catCellRefresh_(i){ const l = acctDraft_.lines[i], td = document.getElementById('catc_' + i); if(td && l) td.innerHTML = catCellHtml_(l.desc, i); }
+let catPickRow_ = -1;
+function catPickOpen_(i){
+  const l = acctDraft_.lines[i]; if(!l || !String(l.desc || '').trim()) return alert(BT_('Select the item first.', 'पहले आइटम चुनें।'));
+  if(!stockItems.some(x=>lc_(x.name) === lc_(l.desc))) return alert(BT_('Create this item in Stock Items first.', 'पहले यह आइटम Stock Items में बनाएं।'));
+  catPickRow_ = i; const old = document.getElementById('catPickOv'); if(old) old.remove();
+  const ov = document.createElement('div'); ov.id = 'catPickOv'; ov.className = 'gw-ov'; ov.style.zIndex = 9800;
+  ov.innerHTML = `<div class="gw-box" style="max-width:380px;"><div class="gw-box-h"><b>${BT_('Catalogue photo', 'कैटलॉग फोटो')}</b><button onclick="document.getElementById('catPickOv').remove()">✕</button></div>
+    <div style="padding:14px;"><div style="font-weight:700;margin-bottom:10px;">${h_(l.desc)}</div>
+    <button class="btn-pill" style="width:100%;margin-bottom:8px;" onclick="document.getElementById('cpCam').click()">📷 ${BT_('Camera', 'कैमरा')}</button>
+    <button class="btn-pill alt" style="width:100%;margin-bottom:8px;" onclick="document.getElementById('cpGal').click()">🖼️ ${BT_('Gallery', 'गैलरी')}</button>
+    <button class="btn-pill ghost" style="width:100%;" onclick="document.getElementById('cpFile').click()">📁 ${BT_('File / Folder', 'फाइल / फोल्डर')}</button>
+    <input type="file" id="cpCam" accept="image/*" capture="environment" hidden onchange="catPicked_(this)"><input type="file" id="cpGal" accept="image/*" hidden onchange="catPicked_(this)"><input type="file" id="cpFile" accept="image/*,.jpg,.jpeg,.png,.webp" hidden onchange="catPicked_(this)">
+    <div id="cpMsg" style="margin-top:8px;"></div></div></div>`;
+  document.body.appendChild(ov);
+}
+async function catPicked_(inp){
+  const f = inp.files && inp.files[0]; if(!f) return;
+  const l = acctDraft_.lines[catPickRow_]; if(!l) return;
+  const m = document.getElementById('cpMsg'); if(m) m.innerHTML = `<div class="msg">${BT_('Preparing photo…', 'फोटो तैयार हो रही है…')}</div>`;
+  try{ catPendImg_[lc_(l.desc)] = await catEncode_(f); }catch(e){ if(m) m.innerHTML = `<div class="msg err">${BT_('Could not read this photo.', 'यह फोटो पढ़ी नहीं जा सकी।')}</div>`; return; }
+  const ov = document.getElementById('catPickOv'); if(ov) ov.remove();
+  for(let i = 0; i < acctDraft_.lines.length; i++) catCellRefresh_(i);
+}
+/* ---- after the purchase is saved: photo + name + selling price go to the catalogue ---- */
+async function catFlushPending_(){
+  if(!catTrack_()) return; const keys = Object.keys(catPendImg_); if(!keys.length) return;
+  let ok = 0, fail = 0;
+  for(const k of keys){
+    const si = stockItems.find(x=>lc_(x.name) === k); if(!si){ delete catPendImg_[k]; continue; }
+    let it = catLinked_(si.name); const isNew = !it;
+    if(isNew) it = { id:'d' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), createdAt:new Date().toISOString(), parts:0, hideFor:[] };
+    try{
+      try{ it.fileId = await catDriveUpload_(it.id, catPendImg_[k]); it.parts = 0; }
+      catch(e){ it.parts = await catUploadImg_(it.id, catPendImg_[k]); delete it.fileId; }
+      it.imgV = Date.now();
+    }catch(e){ fail++; continue; }
+    it.name = si.name.trim(); it.stockKey = k; it.sizes = it.sizes || ''; it.brand = it.brand || '';
+    it.rate = Number(si.saleRate) > 0 ? String(Number(si.saleRate)) : (it.rate || '');
+    if(isNew) catalog.unshift(it);
+    delete catPendImg_[k]; ok++;
+  }
+  if(ok){ try{ await saveCatalog(); }catch(e){} catSM_ = null; }
+  if(ok || fail) alert((ok ? BT_(ok + ' photo(s) added to the catalogue.', ok + ' फोटो कैटलॉग में जुड़ गईं।') : '') + (fail ? '\n' + BT_(fail + ' photo(s) could not be uploaded (check internet / Drive). Open the purchase again and press upload.', fail + ' फोटो अपलोड नहीं हुईं (इंटरनेट / Drive देखें)। खरीद दोबारा खोलकर upload दबाएं।') : ''));
+}
+/* ---- sale bill: small photo in front of every item ---- */
+const catThumb_ = {};
+function catThumbKey_(c){ return c.id + ':' + (c.imgV || 0); }
+function catThumbOf_(name){ const c = catTrack_() ? catLinked_(name) : null; return c ? (catThumb_[catThumbKey_(c)] || '') : ''; }
+function catThumbify_(du){
+  return new Promise(res=>{ const im = new Image(); im.onload = ()=>{ const sc = Math.min(1, 140 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * sc)); c.height = Math.max(1, Math.round(im.height * sc)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.7)); }; im.onerror = ()=>res(''); im.src = du; });
+}
+async function catThumbWarm_(inv){
+  if(!catTrack_() || !inv || inv.kind !== 'sale') return;
+  for(const l of inv.lines || []){
+    const c = catLinked_(l.desc); if(!c || catThumb_[catThumbKey_(c)] !== undefined) continue;
+    let du = ''; try{ du = await catImgDataUrl_(c); }catch(e){}
+    catThumb_[catThumbKey_(c)] = (du && /^data:image\//.test(du)) ? await catThumbify_(du) : '';
+  }
+}
+/* first screen after opening: draw it once more now that every script is ready (avoids a blank dashboard) */
+setTimeout(()=>{ try{ if(typeof loaded !== 'undefined' && loaded && typeof render === 'function') render(); }catch(e){} }, 0);
 
 
 </script>
