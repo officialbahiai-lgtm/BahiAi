@@ -648,7 +648,7 @@ body.pro-acct .navbtn[data-pro-hide]{display:none!important}
   <button class="navbtn" data-tab="vouchers" data-vch="contra"><span class="ic">🔁</span>Contra Entry</button>
   <button class="navbtn" data-tab="regHub"><span class="ic">📚</span>Register</button>
   <button class="navbtn" data-tab="acct" data-acct="ledger"><span class="ic">📖</span>Ledgers</button>
-  <button class="navbtn" data-tab="acct" data-acct="tally"><span class="ic">🔄</span>Tally Export/Import</button>
+  <button class="navbtn" data-tab="acct" data-acct="tally"><span class="ic">🔄</span>Software Data Import Export</button>
   <button class="navbtn" data-tab="stock"><span class="ic">📦</span>Stock Summary</button>
   <button class="navbtn" data-tab="gst"><span class="ic">📑</span>GST Reports</button>
   <button class="navbtn" data-tab="fin"><span class="ic">📊</span>Financial Reports</button>
@@ -1674,6 +1674,11 @@ async function sbResolve_(typedName){
     if(j.error){ if(msg) msg.innerHTML = `<div class="msg err">${escapeHtml(j.error.message)}</div>`; if(!rows.length){ await sb.auth.signOut(); return; } }
     else { const r2 = await sb.rpc('my_memberships'); rows = r2.data || rows; }
   } else if(pj){ try{ localStorage.removeItem('ssa_join'); }catch(e){} }
+  if(!swPick_ && !isOwnerEmail_(email) && await sbStaffMode_()){ swSetup_ = { email, name }; firmSetup_ = null; loginWaitingEmail = null; render(); return; }   // staff mode: ask for the License ID every time
+  if(swPick_){
+    rows = rows.filter(r=>String(r.license_id).toUpperCase() === swPick_ && r.role !== 'owner');
+    if(!rows.length){ swPick_ = ''; swSetup_ = { email, name, msg:'No business found for this License ID.' }; render(); return; }
+  }
   const today_ = todayStr_();
   const ok = rows.find(r=>r.status === 'approved' && r.firm_status === 'active' && (!r.valid_until || r.valid_until >= today_));
   if(ok){
@@ -1784,7 +1789,7 @@ function renderAdmin(main){
           <button class="action-btn del" onclick="adminSet_('${f.id}','suspended',0)">Suspend</button>
         </div></div>`;
     }).join('');
-    main.innerHTML = `<div style="padding:12px;max-width:760px;margin:0 auto;"><h2>Admin</h2><p>${adminFirms_.length} businesses · ${pend} waiting for activation</p><div class="cust-card"><div class="cust-head"><span class="name">Allow a staff Google account to become an owner</span></div><div class="action-row"><input id="allowOwnerEmail" placeholder="email@gmail.com" style="flex:1;padding:9px;border:1px solid #d7e3ee;border-radius:8px;"><button class="action-btn" onclick="adminAllowOwner_()">Allow</button></div></div>${cards || '<p>No businesses yet.</p>'}</div>`;
+    main.innerHTML = `<div style="padding:12px;max-width:760px;margin:0 auto;"><h2>Admin</h2><p>${adminFirms_.length} businesses · ${pend} waiting for activation</p><div class="cust-card"><div class="cust-head"><span class="name">Allow a staff Google account to become an owner</span></div><div class="action-row"><input id="allowOwnerEmail" placeholder="email@gmail.com" style="flex:1;padding:9px;border:1px solid #d7e3ee;border-radius:8px;"><button class="action-btn" onclick="adminAllowOwner_()">Allow</button></div></div>${staffModeCard_()}${cards || '<p>No businesses yet.</p>'}</div>`;
   });
 }
 async function adminSet_(id, status, days){
@@ -1803,6 +1808,45 @@ async function adminAllowOwner_(){
   const { error } = await sb.rpc('admin_allow_owner', { p_email:em });
   alert(error ? error.message : em + ' can now create their own business.');
   if(!error) el.value = '';
+}
+
+/* ===== STAFF MODE: a Gmail converted by the admin joins other businesses as staff, entering the License ID at every sign-in ===== */
+async function sbStaffMode_(){ try{ const { data, error } = await sb.rpc('my_staff_mode'); return !error && data === true; }catch(e){ return false; } }
+function renderSwitchLicense_(main){
+  const w = swSetup_ || {};
+  main.innerHTML = `<div class="login-wrap"><div class="login-card">
+    <h2>${BT_('Join a business as staff','स्टाफ के रूप में बिज़नेस में जुड़ें')}</h2>
+    <p>${BT_('Enter the business License ID. You will be asked for it every time you sign in.','बिज़नेस की लाइसेंस आईडी डालें। हर बार साइन-इन पर यह पूछी जाएगी।')}</p>
+    <div id="loginMsg">${w.msg ? `<div class="msg err">${escapeHtml(w.msg)}</div>` : ''}</div>
+    <label>${BT_('Business License ID','बिज़नेस लाइसेंस आईडी')}</label><input id="swCode" placeholder="BAHI-XXXXXXXX" style="text-transform:uppercase">
+    <button class="primary" style="margin-top:8px;" onclick="swJoin_()">${BT_('Join as staff','स्टाफ के रूप में जुड़ें')}</button>
+    <button class="secondary" style="margin-top:8px;" onclick="logoutStaff().then(()=>{swSetup_=null;swPick_='';render();})">${BT_('Use a different account','दूसरे अकाउंट से लॉगिन')}</button>
+  </div></div>`;
+}
+async function swJoin_(){
+  const c = (document.getElementById('swCode').value || '').trim().toUpperCase(), msg = document.getElementById('loginMsg');
+  const err = m=>{ msg.innerHTML = `<div class="msg err">${escapeHtml(m)}</div>`; };
+  if(!c) return err('Please enter the License ID.');
+  const cur = (await sb.rpc('my_memberships')).data || [], mine = cur.find(r=>String(r.license_id).toUpperCase() === c);
+  if(mine && mine.role === 'owner') return err('This is your own business License ID. In staff mode enter the License ID of another business.');
+  if(!mine){ const { error } = await sb.rpc('request_join', { p_license:c }); if(error) return err(error.message); }
+  swPick_ = c; swSetup_ = null; await sbResolve_('');
+}
+function staffModeCard_(){
+  setTimeout(adminStaffModeLoad_, 0);
+  return `<div class="cust-card"><div class="cust-head"><span class="name">Staff mode - let a Gmail work as staff in other businesses</span></div><div style="font-size:13px;color:#5b6472;">That Gmail enters a business License ID at every sign-in and joins as staff (the business owner approves). Its own business is not deleted.</div><div class="action-row"><input id="smEmail" placeholder="email@gmail.com" style="flex:1;padding:9px;border:1px solid #d7e3ee;border-radius:8px;"><button class="action-btn" onclick="adminStaffMode_(true)">Convert to staff</button></div><div id="smList" style="margin-top:8px;font-size:13px;"></div></div>`;
+}
+async function adminStaffModeLoad_(){
+  const el = document.getElementById('smList'); if(!el) return;
+  const { data, error } = await sb.rpc('admin_list_staff_mode');
+  if(error){ el.innerHTML = '<span style="color:#c0392b">' + escapeHtml(error.message) + ' (run staff_mode.sql in Supabase first)</span>'; return; }
+  el.innerHTML = (data && data.length) ? data.map(e=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;">${escapeHtml(e)}<button class="action-btn del" onclick="adminStaffMode_(false,'${escapeHtml(e)}')">Back to owner</button></div>`).join('') : 'No Gmail is in staff mode.';
+}
+async function adminStaffMode_(on, em){
+  em = (em || (document.getElementById('smEmail') || {}).value || '').trim().toLowerCase(); if(!em) return;
+  if(isOwnerEmail_(em)) return alert('Platform admin accounts cannot be converted.');
+  const { error } = await sb.rpc('admin_set_staff_mode', { p_email:em, p_on:on }); if(error) return alert(error.message);
+  const i = document.getElementById('smEmail'); if(i) i.value = ''; adminStaffModeLoad_();
 }
 function adminWatch_(){
   if(adminWatchOn_ || !sb || !currentStaff || !isOwnerEmail_(currentStaff.mobile)) return;
@@ -1860,7 +1904,7 @@ function regBarPaint_(main){
   bar.innerHTML = `<button class="btn-pill ghost" onclick="currentTab='regHub';render()">← Register</button>` + REGS_.map(r=>`<button class="btn-pill ${r[0] === cur ? '' : 'ghost'}" onclick="openReg_('${r[0]}')">${r[1]} ${r[2]}</button>`).join('');
   main.insertBefore(bar, main.firstChild);
 }
-let firmSetup_ = null;
+let firmSetup_ = null, swSetup_ = null, swPick_ = '';
 function renderFirmSetup(main){
   main.innerHTML = `<div class="login-wrap"><div class="login-card">
     <h2>${BT_('Welcome','स्वागत है')}</h2>
@@ -2782,6 +2826,7 @@ function render(){
 /* ---------------- LOGIN ---------------- */
 
 function renderLogin(main){
+  if(swSetup_){ renderSwitchLicense_(main); return; }
   if(firmSetup_){ renderFirmSetup(main); return; }
   if(loginWaitingEmail){ renderLoginWaiting(main); return; }
 
@@ -2856,6 +2901,7 @@ async function recheckApprovalStatus(){
 }
 
 function cancelLoginWait(){
+  swPick_ = '';
   waitingSession_ = null;
   loginWaitingEmail = null;
   render();
@@ -2905,6 +2951,7 @@ async function logoutStaff(){
   const tk_ = authToken_();
   if(tk_ && navigator.onLine){ try{ postToSheet_({ action:'logout', token:tk_ }).catch(()=>{}); }catch(e){} }   // end the session on the server too
   if(isCustomerUser_()){ pubCart = []; custInit_ = false; try{ localStorage.removeItem('ssa_pub_cart'); }catch(e){} }
+  swSetup_ = null; swPick_ = '';
   unregisterPush_();   // this device stops getting order alerts once logged out
   pushTried_ = false;
   currentStaff = null;
@@ -8123,6 +8170,7 @@ function renderStock(main){
   const seg = (k, l)=>`<button class="btn-pill ${stockView === k ? '' : 'ghost'}" onclick="stockView='${k}';render()">${l}</button>`;
   const q = stockQuery.toLowerCase();
   let body = '';
+  if(stockView === 'movement' && window.mvHtml_){ main.innerHTML = mvHtml_(); main.insertAdjacentHTML('afterbegin', `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 10px;">${seg('summary', '📦 Summary')}${seg('movement', '🔄 Stock Movement')}${seg('items', '🏷️ Items')}${seg('groups', '🗂️ Groups')}</div>`); return; }
   if(stockView === 'summary'){
     const rows = stockCalc_().filter(r=>!q || (r.name + ' ' + r.group).toLowerCase().includes(q));
     const tot = rows.reduce((t, r)=>t + r.value, 0);
@@ -8145,7 +8193,7 @@ function renderStock(main){
         <div style="font-size:13px;color:#5b6472;">HSN ${escapeHtml(g.hsn || '-')} · GST ${g.gst === undefined || g.gst === '' ? '-' : g.gst + '%'}</div><div class="action-row"><button class="action-btn" onclick="stockGroupForm_('${g.id}')">Edit</button><button class="action-btn del" onclick="stockDelGroup_('${g.id}')">Delete</button></div></div>`).join('') || '<p>No groups yet. Groups help you sort items, like Tiles, Taps, Paint.</p>');
   }
   main.innerHTML = `<div style="padding:12px;max-width:980px;margin:0 auto;"><h2 style="margin:0 0 8px;">Stock Summary</h2>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${seg('summary', '📦 Summary')}${seg('items', '🏷️ Items')}${seg('groups', '🗂️ Groups')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${seg('summary', '📦 Summary')}${seg('movement', '🔄 Stock Movement')}${seg('items', '🏷️ Items')}${seg('groups', '🗂️ Groups')}</div>
     <input placeholder="Search" value="${escapeHtml(stockQuery)}" oninput="stockQuery=this.value;clearTimeout(window._sq);window._sq=setTimeout(render,250)" style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;margin-bottom:10px;">${body}</div>`;
 }
 let sgAfter_ = null;
@@ -8799,8 +8847,8 @@ function renderAcct(main){
         </tbody><tfoot><tr><td colspan="3"><b>${BT_('Total','कुल')}</b></td><td class="r"><b>${inr_(tot.t)}</b></td><td class="r"><b>${inr_(tot.x)}</b></td><td class="r"><b>${inr_(tot.g)}</b></td><td></td></tr></tfoot></table></div>${list.length > ACCT_ROWCAP_ ? `<div class="subtle" style="margin-top:6px;">Showing the latest ${ACCT_ROWCAP_} of ${list.length}. Choose a month or search to see the others (totals above are for all ${list.length}).</div>` : ''}`
       : `<div class="empty">${BT_('Nothing here yet','अभी कुछ नहीं है')}</div>`}`;
   }
-  main.innerHTML = `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><h2 style="margin:0;">🧾 ${acctView === 'purchases' ? BT_('Purchase Register','परचेज रजिस्टर') : acctView === 'reports' ? BT_('GST / Reports','GST / रिपोर्ट') : acctView === 'tally' ? 'Tally Export / Import' : acctView === 'cnotes' ? BT_('Credit Note Register','क्रेडिट नोट रजिस्टर') : acctView === 'dnotes' ? BT_('Debit Note Register','डेबिट नोट रजिस्टर') : acctView === 'ledger' ? BT_('Party Ledger','पार्टी लेजर') : BT_('Sale Register','सेल रजिस्टर')}</h2><span class="subtle">${escapeHtml(typeTxt)}${f.gstin ? ' · ' + escapeHtml(f.gstin) : ''}</span></div>
-    ${navCtx_ === 'reg' || navCtx_ === 'newsale' || navCtx_ === 'newpur' ? '' : `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">${seg('sales', BT_('Sale Register','सेल रजिस्टर'))}${seg('purchases', BT_('Purchase Register','परचेज रजिस्टर'))}${seg('reports', BT_('GST / Reports','GST / रिपोर्ट'))}${seg('cnotes', BT_('Credit Note Register','क्रेडिट नोट रजिस्टर'))}${seg('dnotes', BT_('Debit Note Register','डेबिट नोट रजिस्टर'))}${seg('ledger', BT_('Ledgers','लेजर'))}${seg('tally', BT_('Tally Export/Import','Tally Export/Import'))}</div>`}
+  main.innerHTML = `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><h2 style="margin:0;">🧾 ${acctView === 'purchases' ? BT_('Purchase Register','परचेज रजिस्टर') : acctView === 'reports' ? BT_('GST / Reports','GST / रिपोर्ट') : acctView === 'tally' ? 'Software Data Import Export' : acctView === 'cnotes' ? BT_('Credit Note Register','क्रेडिट नोट रजिस्टर') : acctView === 'dnotes' ? BT_('Debit Note Register','डेबिट नोट रजिस्टर') : acctView === 'ledger' ? BT_('Party Ledger','पार्टी लेजर') : BT_('Sale Register','सेल रजिस्टर')}</h2><span class="subtle">${escapeHtml(typeTxt)}${f.gstin ? ' · ' + escapeHtml(f.gstin) : ''}</span></div>
+    ${navCtx_ === 'reg' || navCtx_ === 'newsale' || navCtx_ === 'newpur' ? '' : `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">${seg('sales', BT_('Sale Register','सेल रजिस्टर'))}${seg('purchases', BT_('Purchase Register','परचेज रजिस्टर'))}${seg('reports', BT_('GST / Reports','GST / रिपोर्ट'))}${seg('cnotes', BT_('Credit Note Register','क्रेडिट नोट रजिस्टर'))}${seg('dnotes', BT_('Debit Note Register','डेबिट नोट रजिस्टर'))}${seg('ledger', BT_('Ledgers','लेजर'))}${seg('tally', BT_('Software Data Import Export','सॉफ्टवेयर डेटा Import Export'))}</div>`}
     <datalist id="acctPartyList">${acctParties.map(p=>`<option value="${escapeHtml(p.name)}">`).join('')}</datalist>${body}</div>`;
 }
 
@@ -9404,7 +9452,15 @@ const TE_ = s=>String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u0
 const tAmt_ = n=>(Math.round((Number(n) || 0) * 100) / 100).toFixed(2);
 const tMsg_ = x=>'<TALLYMESSAGE xmlns:UDF="TallyUDF">' + x + '</TALLYMESSAGE>';
 const tStateName_ = c=>GST_STATES[c] || '';
-const tStateCode_ = n=>{ n = String(n || '').trim().toLowerCase(); return n ? (Object.keys(GST_STATES).find(c=>GST_STATES[c].toLowerCase() === n) || '') : ''; };
+const tStateCode_ = n=>{
+  n = String(n || '').replace(/&#4;|[\u0000-\u001f]/g, '').trim().toLowerCase(); if(!n || /not applicable|^any$/.test(n)) return '';
+  const norm = x=>x.toLowerCase().replace(/\band\b/g, '&').replace(/[^a-z&]/g, ''), key = norm(n), ks = Object.keys(GST_STATES);
+  if(/^\d{1,2}$/.test(n)){ const c = ('0' + n).slice(-2); return GST_STATES[c] ? c : ''; }
+  let c = ks.find(k=>norm(GST_STATES[k]) === key); if(c) return c;
+  const syn = { 'orissa':'21', 'uttaranchal':'05', 'pondicherry':'34', 'newdelhi':'07', 'nctofdelhi':'07', 'delhinct':'07', 'nctdelhi':'07', 'jammu&kashmir':'01', 'jammukashmir':'01', 'dadra&nagarhaveli':'26', 'daman&diu':'26', 'dadranagarhaveli':'26', 'damandiu':'26', 'andaman&nicobar':'35', 'chattisgarh':'22', 'telengana':'36', 'andhra':'37' };
+  if(syn[key]) return syn[key];
+  c = ks.find(k=>norm(GST_STATES[k]).startsWith(key) || (key.length > 4 && key.startsWith(norm(GST_STATES[k])))); return c || '';
+};
 const tIso_ = s=>{ s = String(s || '').trim(); return /^\d{8}$/.test(s) ? s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8) : ''; };
 const t8_ = iso=>String(iso || '').replace(/-/g, '');
 const T_PARENT_MAP_ = { party:'Sundry Debtors', cash:'Cash-in-hand', bank:'Bank Accounts', sales:'Sales Accounts', purchase:'Purchase Accounts', dexp:'Direct Expenses', iexp:'Indirect Expenses', dinc:'Direct Incomes', iinc:'Indirect Incomes', fixed:'Fixed Assets', asset:'Current Assets', loan:'Loans (Liability)', liab:'Current Liabilities', capital:'Capital Account', drawings:'Capital Account', tax:'Duties & Taxes' };
@@ -9497,7 +9553,10 @@ function tallyPanelHtml_(f){
     <div style="margin-top:16px;"><b>📥 ${BT_('Import from Tally', 'Tally से Import')}</b>
     <div class="subtle" style="margin:4px 0;">${BT_('In Tally export Masters or Day Book / Vouchers as XML, then choose that file here. New records are added; existing ones are not changed. Import Masters first.', 'Tally से Masters या Day Book / Vouchers XML में export करें और वह फाइल यहां चुनें। नए रिकॉर्ड जुड़ेंगे; मौजूदा नहीं बदलेंगे। पहले Masters import करें।')}</div>
     ${b("document.getElementById('tyFile').click()", '📥 ' + BT_('Choose Tally XML file', 'Tally XML फाइल चुनें'))}
-    <input type="file" id="tyFile" accept=".xml,text/xml,application/xml" style="display:none" onchange="tallyImport_(this.files[0]);this.value=''"></div>
+    <input type="file" id="tyFile" accept=".xml,text/xml,application/xml" style="display:none" onchange="tallyImport_(this.files[0]);this.value=''">
+    ${b("document.getElementById('tyFile2').click()", '📊 ' + BT_('Import from Excel / CSV / JSON file', 'Excel / CSV / JSON फाइल से Import'))}
+    ${b("tySheetTemplate_()", '⬇️ ' + BT_('Download Excel template (ledgers, parties, stock items)', 'Excel टेम्पलेट डाउनलोड (लेजर, पार्टी, स्टॉक आइटम)'))}
+    <input type="file" id="tyFile2" accept=".xlsx,.xls,.csv,.json,application/json" style="display:none" onchange="tySheetImport_(this.files[0]);this.value=''"></div>
     <div id="tyMsg" style="margin-top:12px;"></div>${tallyGuideHtml_()}
     <div class="subtle" style="margin-top:12px;">⚠️ ${BT_('Please test with a sample / backup company in Tally first and check the totals.', 'पहले Tally की सैंपल / बैकअप कंपनी में टेस्ट करें और टोटल मिलाएं।')}</div>`;
 }
@@ -9526,13 +9585,19 @@ async function tallyImportRun_(file){
 
   // ---- what is already in the books (looked up through Maps, so even lakhs of records stay fast) ----
   const parties = [], ledgers = Object.create(null), items = [], groups = [], invs = [], vchs = [], parents = Object.create(null);
-  const st = { dup:0, skip:0, err:0, seen:0, why:{} }, errs = [];
-  const skipWhy = k=>{ st.skip++; st.why[k] = (st.why[k] || 0) + 1; };
+  const st = { dup:0, skip:0, err:0, seen:0, fill:0, why:{} }, errs = [];
+  const issues = [], addIssue = (sev, area, ref, reason, fix, date)=>{ if(issues.length < 40000) issues.push({ sev, area, ref:String(ref || ''), date:date || '', reason, fix:fix || '' }); };
+  let curV = { ref:'', date:'' };
+  const SKIP_TXT = { nodate:['Error', 'Voucher has no date', 'File may be damaged - export the vouchers again from Tally'], optional:['Info', 'Optional voucher (not posted in Tally books)', 'Convert it to a regular voucher in Tally if it should be counted'], lt2:['Error', 'Voucher has fewer than 2 ledger lines', 'Open this voucher in Tally and complete both sides'] };
+  const skipWhy = k=>{ st.skip++; st.why[k] = (st.why[k] || 0) + 1; const t = SKIP_TXT[k]; if(t) addIssue(t[0], 'Voucher', curV.ref, t[1], t[2], curV.date); else if(/^type:/.test(k)) addIssue('Info', 'Voucher', curV.ref, 'Voucher type "' + k.slice(5) + '" is not a sale / purchase / receipt / payment / journal, so it is not an accounting entry here', 'Nothing to do (orders, challans and stock journals do not affect the books)', curV.date); };
+  const gMap = Object.create(null), vtMap = Object.create(null), sgMap = Object.create(null), ledRaw = [], itemRaw = [], fills = [], fillMap = new Map(), invSig = new Map(), vSig = new Map();
+  const sigAdd = (m, k, v)=>{ let t = m.get(k); if(!t){ t = new Set(); m.set(k, t); } t.add(v); const b0 = k.replace(/\/\d+(\|?)/, '$1'); if(b0 !== k) sigAdd(m, b0, v); };
+  const fillRec = (obj, patch)=>{ const ch = {}; Object.keys(patch).forEach(k=>{ const v = patch[k], o = obj[k]; if(v !== '' && v != null && v !== 0 && (o === '' || o == null || o === 0)) ch[k] = v; }); if(!Object.keys(ch).length) return null; st.fill++; fills.push(()=>Object.assign(obj, ch)); return ch; };
   const pMap = new Map(), iMap = new Map(), gSet = new Set(), invKeys = new Set(), vKeys = new Set();
   acctParties.forEach(p=>pMap.set(lc(p.name), p)); stockItems.forEach(i=>iMap.set(lc(i.name), i)); stockGroups.forEach(g=>gSet.add(lc(g.name)));
   const ik = (kind, no, party)=>kind + '|' + no + (kind === 'purchase' ? '|' + lc(party) : '');
-  acctInvoices.forEach(x=>invKeys.add(ik(x.kind, x.no, x.partyName)));
-  acctVouchers.forEach(x=>vKeys.add(x.kind + '|' + x.no + '|' + x.date));
+  acctInvoices.forEach(x=>{ const k = ik(x.kind, x.no, x.partyName); invKeys.add(k); sigAdd(invSig, k, x.date + '|' + lc(x.partyName)); });
+  acctVouchers.forEach(x=>{ const k = x.kind + '|' + x.no + '|' + x.date; vKeys.add(k); sigAdd(vSig, k, r2_(x.kind === 'journal' ? (x.lines || []).reduce((t, l)=>t + (Number(l.dr) || 0), 0) : Number(x.amount) || 0)); });
   const findP = n=>pMap.get(lc(n)), findI = n=>iMap.get(lc(n));
   const addParty = p=>{ parties.push(p); pMap.set(lc(p.name), p); };
   const addItem = i=>{ items.push(i); iMap.set(lc(i.name), i); };
@@ -9557,7 +9622,7 @@ async function tallyImportRun_(file){
     .replace(/<(\/?)([A-Za-z_][\w-]*):([\w.-]+)/g, '<$1$2_$3').replace(/(\s)([A-Za-z_][\w-]*):([\w-]+)=/g, '$1$2_$3=');   // Tally's UDF:... tags have no namespace declaration inside one record
 let lastPE = '';
   const parseOne = txt=>{ const d = new DOMParser().parseFromString('<R>' + cleanTxt(txt) + '</R>', 'text/xml'); const pe = d.getElementsByTagName('parsererror'); if(pe.length){ lastPE = String(pe[0].textContent || '').replace(/\s+/g, ' ').slice(0, 160); return null; } return d.documentElement.firstElementChild; };
-  const note = m=>{ st.err++; if(errs.length < 5) errs.push(m); };
+  const note = m=>{ st.err++; if(errs.length < 5) errs.push(m); addIssue('Error', 'Damaged record', '', m, 'The XML of this record is broken (hidden character or cut-off file). Export it again from Tally'); };
   async function scan(re, label, handler){
     const dec = new TextDecoder(enc); let pos = skip, buf = '', n = 0;
     for(;;){
@@ -9582,28 +9647,83 @@ let lastPE = '';
     }
   }
 
-  // ---- 1) masters: ledgers, stock groups, stock items ----
+  // ---- 1) masters: collected first, resolved afterwards (a ledger may come before its group in the file) ----
+  const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+  const desc = (el, t)=>Array.from(el.getElementsByTagName(t));
+  const latest = (list, ok)=>{ let best = null; list.forEach(x=>{ if(!ok(x)) return; if(!best || q(x, 'APPLICABLEFROM') >= q(best, 'APPLICABLEFROM')) best = x; }); return best; };
+  const hsnOf = el=>{
+    const L = latest(desc(el, 'HSNDETAILS.LIST'), x=>/^\d{2,8}$/.test(q(x, 'HSNCODE') || q(x, 'HSN') || q(x, 'HSNMASTERNAME')));
+    if(L) return (q(L, 'HSNCODE') || q(L, 'HSN') || q(L, 'HSNMASTERNAME')).trim();
+    const d = desc(el, 'HSNCODE').map(x=>(x.textContent || '').trim()).find(x=>/^\d{2,8}$/.test(x)); return d || '';
+  };
+  const gstOf = el=>{   // -> number or '' (when nothing is stated at this level)
+    const L = latest(desc(el, 'GSTDETAILS.LIST'), x=>desc(x, 'RATEDETAILS.LIST').length);
+    if(!L){ return ''; }
+    let ig = '', cs = 0, any = false;
+    desc(L, 'RATEDETAILS.LIST').forEach(r=>{ const h = q(r, 'GSTRATEDUTYHEAD'), v = num(q(r, 'GSTRATE')); if(/^IGST/i.test(h)){ ig = v; any = true; } else if(/^(CGST|SGST)/i.test(h)){ cs += v; any = true; } });
+    return ig !== '' && (ig > 0 || cs === 0) ? ig : (any ? cs : '');
+  };
+  const resolve = p=>{ let cur = String(p || '').trim(), n = 0; while(cur && n++ < 14){ const up = gMap[lc(cur)]; if(up && !/^primary$/i.test(up)){ cur = up; continue; } return gcode(cur); } return ''; };
+  const sgInfo = nm=>{ let cur = String(nm || '').trim(), n = 0, h = '', g = ''; while(cur && n++ < 14){ const s0 = sgMap[lc(cur)]; if(!s0) break; if(!h && s0.hsn) h = s0.hsn; if(g === '' && s0.gst !== '') g = s0.gst; cur = s0.parent; } return { h, g }; };
   const onMaster = (tag, el)=>{
-    if(tag === 'LEDGER'){
-      const n = nameOf(el); if(!n) return; const g = gcode(q(el, 'PARENT')); parents[lc(n)] = g;
+    const n = nameOf(el);
+    if(tag === 'GROUP'){ if(n) gMap[lc(n)] = q(el, 'PARENT'); }
+    else if(tag === 'VOUCHERTYPE'){ if(n) vtMap[lc(n)] = q(el, 'PARENT'); }
+    else if(tag === 'STOCKGROUP'){ if(n){ sgMap[lc(n)] = { name:n, parent:/^primary$/i.test(q(el, 'PARENT')) ? '' : q(el, 'PARENT'), hsn:hsnOf(el), gst:gstOf(el) }; } }
+    else if(tag === 'LEDGER'){ if(n) ledRaw.push([n, el]); else addIssue('Error', 'Ledger', '', 'Ledger without a name', 'Open the ledger list in Tally and give it a name'); }
+    else if(tag === 'STOCKITEM'){ if(n) itemRaw.push([n, el]); else addIssue('Error', 'Stock item', '', 'Stock item without a name', 'Give it a name in Tally'); }
+  };
+  const finishMasters = ()=>{
+    // stock groups first (items inherit HSN / GST from them)
+    Object.keys(sgMap).forEach(k=>{
+      const g0 = sgMap[k]; addGroup(g0.name);
+      const ng = groups.find(x=>lc(x.name) === k);
+      if(ng){ if(g0.hsn) ng.hsn = g0.hsn; if(g0.gst !== '') ng.gst = g0.gst; }
+      else { const eg = stockGroups.find(x=>lc(x.name) === k); if(eg) fillRec(eg, { hsn:g0.hsn, gst:g0.gst }); }
+    });
+    ledRaw.forEach(([n, el])=>{
+      const par = q(el, 'PARENT'), g = resolve(par); parents[lc(n)] = g;
+      if(!g) addIssue('Warning', 'Ledger', n, 'Group "' + par + '" is not recognised, so the ledger will be treated as an Indirect Expense', 'Alter the ledger in the app after import, or place the group under a standard Tally group');
+      const gstin = (q(el, 'PARTYGSTIN') || q(el, 'GSTIN') || desc(el, 'GSTIN').map(x=>(x.textContent || '').trim()).find(Boolean) || '').toUpperCase().replace(/\s/g, '');
+      const mail = latest(desc(el, 'LEDMAILINGDETAILS.LIST'), ()=>true) || el;
+      const addrs = desc(mail, 'ADDRESS').map(a=>(a.textContent || '').trim()).filter(Boolean);
+      const pin = q(mail, 'PINCODE'); if(pin && addrs.length) addrs.push(pin);
+      let stName = q(el, 'LEDSTATENAME') || q(mail, 'STATE') || q(el, 'STATE') || desc(el, 'STATE').map(x=>(x.textContent || '').trim()).find(Boolean) || '', stc = tStateCode_(stName);
+      const fromG = GSTIN_RE.test(gstin) && GST_STATES[gstin.slice(0, 2)] ? gstin.slice(0, 2) : '';
+      if(!stc && fromG) stc = fromG;
       if(g === 'party'){
-        if(findP(n)){ st.dup++; return; }
-        addParty({ id:uid(), name:n, gstin:(q(el, 'PARTYGSTIN') || q(el, 'GSTIN')).toUpperCase(), state:tStateCode_(q(el, 'LEDSTATENAME')), addr:Array.from(el.getElementsByTagName('ADDRESS')).map(a=>(a.textContent || '').trim()).filter(Boolean).join(', '), open:r2_(-num(q(el, 'OPENINGBALANCE'))) });
+        const open = r2_(-num(q(el, 'OPENINGBALANCE'))), addr = addrs.join(', ');
+        if(gstin && !GSTIN_RE.test(gstin)) addIssue('Warning', 'Ledger', n, 'GSTIN "' + gstin + '" is not in a valid format', 'Correct the GSTIN in the party ledger (15 characters)');
+        if(fromG && stName && tStateCode_(stName) && tStateCode_(stName) !== fromG) addIssue('Warning', 'Ledger', n, 'State "' + stName + '" does not match the GSTIN (' + gstin.slice(0, 2) + ' = ' + GST_STATES[fromG] + ')', 'Check the state and GSTIN of this party');
+        if(!stc) addIssue('Warning', 'Ledger', n, 'State is missing' + (stName ? ' (could not understand "' + stName + '")' : ''), 'Fill the State in the party ledger in Tally (needed to decide CGST/SGST or IGST)');
+        if(!addr) addIssue('Warning', 'Ledger', n, 'Address is missing', 'Fill the Address in the ledger in Tally (Mailing details)');
+        const ex = findP(n);
+        if(ex){ st.dup++; fillRec(ex, { gstin, state:stc, addr }); return; }
+        addParty({ id:uid(), name:n, gstin, state:stc, addr, open });
       } else if(g !== 'tax' || !/gst|cess|round/i.test(n)){
         if(lgOf(n)){ st.dup++; return; } ledgers[lc(n)] = g === 'tax' ? 'liab' : (g || 'iexp');
       }
-    } else if(tag === 'STOCKGROUP'){ addGroup(nameOf(el)); }
-    else if(tag === 'STOCKITEM'){
-      const n = nameOf(el); if(!n) return; if(findI(n)){ st.dup++; return; }
+    });
+    itemRaw.forEach(([n, el])=>{
+      const par = q(el, 'PARENT'), grp = /^primary$/i.test(par) ? '' : par, inh = sgInfo(grp);
+      let hsn = hsnOf(el), gst = gstOf(el), how = '';
+      if(!hsn && inh.h){ hsn = inh.h; how = 'group'; }
+      if(gst === '' && inh.g !== ''){ gst = inh.g; }
+      const gstKnown = gst !== ''; gst = Number(gst) || 0;
+      const ex = findI(n);
+      if(!hsn) addIssue('Warning', 'Stock item', n, 'HSN code is missing (not on the item and not on its stock group "' + (grp || 'Primary') + '")', 'In Tally set HSN/SAC on the item or its stock group, then export again - or fill it in this app (it can also be completed by importing the same file again)');
+      if(!gstKnown) addIssue('Warning', 'Stock item', n, 'GST rate is not stated for this item', 'Set the GST rate on the item or its stock group in Tally');
+      if(ex){ st.dup++; const ch = fillRec(ex, { hsn, gst:gstKnown ? gst : 0, group:grp }); if(ch) fillMap.set(lc(n), ch); return; }
       const ob = q(el, 'OPENINGBALANCE'), qty = num(ob), val = Math.abs(num(q(el, 'OPENINGVALUE'))), rate = num(q(el, 'OPENINGRATE')) || (qty ? val / qty : 0);
-      const unit = q(el, 'BASEUNITS') || (ob.match(/[A-Za-z][\w.]*$/) || [''])[0] || unitDefault_(), par = q(el, 'PARENT'), grp = /^primary$/i.test(par) ? '' : par, hs = el.getElementsByTagName('HSNCODE')[0];
-      let gst = 0; Array.from(el.getElementsByTagName('RATEDETAILS.LIST')).forEach(r=>{ if(/IGST/i.test(q(r, 'GSTRATEDUTYHEAD'))) gst = num(q(r, 'GSTRATE')); });
+      const unit = q(el, 'BASEUNITS') || (ob.match(/[A-Za-z][\w.]*$/) || [''])[0] || unitDefault_();
       addGroup(grp);
       const au = q(el, 'ADDITIONALUNITS'), cv = num(q(el, 'CONVERSION')), dn = num(q(el, 'DENOMINATOR')), mr = el.getElementsByTagName('MRPRATE')[0];
       const altConv = (au && lc(au) !== lc(unit) && cv > 0 && dn > 0) ? Math.round(Math.max(cv, dn) / Math.min(cv, dn) * 1000) / 1000 : 0;
-      addItem({ id:uid(), name:n, group:grp, unit, hsn:hs ? (hs.textContent || '').trim() : '', gst, openQty:qty > 0 ? qty : '', openRate:rate || '', purchaseRate:r2_(rate), markupPct:0, saleRate:0, altUnit:altConv ? au : '', altConv, mrp:mr ? (num(mr.textContent) || '') : '' });
-    }
+      addItem({ id:uid(), name:n, group:grp, unit, hsn, gst, openQty:qty > 0 ? qty : '', openRate:rate || '', purchaseRate:r2_(rate), markupPct:0, saleRate:0, altUnit:altConv ? au : '', altConv, mrp:mr ? (num(mr.textContent) || '') : '' });
+    });
   };
+  const ihsn = nm=>{ const it = findI(nm), f0 = fillMap.get(lc(nm)) || {}; return (it && it.hsn) || f0.hsn || ''; };
+  const igst = nm=>{ const it = findI(nm), f0 = fillMap.get(lc(nm)) || {}; return Number(it && it.gst) || Number(f0.gst) || 0; };
 
   // ---- 2) vouchers ----
   // "9 Pcs = 3 Box": main quantity first, then the alternate quantity
@@ -9619,13 +9739,16 @@ let lastPE = '';
   const otherState = Object.keys(GST_STATES).find(c=>c !== f.state && c === '97') || Object.keys(GST_STATES).find(c=>c !== f.state) || '';
   const isCB = n=>{ const g = parents[lc(n)] || lgOf(n); return g === 'cash' || g === 'bank' || /^(cash|bank)\b/i.test(n); };
   const onVoucher = (tag, el)=>{
-    const vt = lc(el.getAttribute('VCHTYPE') || q(el, 'VOUCHERTYPENAME')), date = tIso_(q(el, 'DATE'));
-    const kind = /credit note/.test(vt) ? 'credit_note' : /debit note/.test(vt) ? 'debit_note' : /order|quotation|challan|delivery|receipt note|memo|stock|rejection/.test(vt) ? '' : /^sale/.test(vt) ? 'sale' : /^purchase/.test(vt) ? 'purchase' : /^receipt/.test(vt) ? 'receipt' : /^payment/.test(vt) ? 'payment' : /^(journal|contra)/.test(vt) ? 'journal' : '';
+    const vt0 = lc(el.getAttribute('VCHTYPE') || q(el, 'VOUCHERTYPENAME')), date = tIso_(q(el, 'DATE'));
+    curV = { ref:(el.getAttribute('VCHTYPE') || q(el, 'VOUCHERTYPENAME') || '?') + ' ' + q(el, 'VOUCHERNUMBER'), date:q(el, 'DATE') };
+    let vt = vt0; for(let z = 0; z < 6 && vtMap[vt] && !/^(sales|purchase|receipt|payment|journal|contra|credit note|debit note)$/.test(vt); z++) vt = lc(vtMap[vt]);
+    const kind = /credit note/.test(vt) ? 'credit_note' : /debit note/.test(vt) ? 'debit_note' : /order|quotation|challan|delivery|receipt note|memo|stock|rejection/.test(vt) ? '' : /sale/.test(vt) ? 'sale' : /purchase/.test(vt) ? 'purchase' : /^receipt|\breceipt\b/.test(vt) ? 'receipt' : /^payment|\bpayment\b/.test(vt) ? 'payment' : /journal|contra/.test(vt) ? 'journal' : '';
     if(!kind){ skipWhy('type:' + (el.getAttribute('VCHTYPE') || q(el, 'VOUCHERTYPENAME') || '?')); return; }
     if(!date){ skipWhy('nodate'); return; }
     if(q(el, 'ISOPTIONAL') === 'Yes'){ skipWhy('optional'); return; }
     const status = q(el, 'ISCANCELLED') === 'Yes' ? 'cancelled' : 'active', no = q(el, 'VOUCHERNUMBER'), now = new Date().toISOString();
     const ents = kids(el, ['ALLLEDGERENTRIES.LIST', 'LEDGERENTRIES.LIST']).map(e=>({ name:q(e, 'LEDGERNAME'), amt:num(q(e, 'AMOUNT')), party:q(e, 'ISPARTYLEDGER') === 'Yes' })).filter(e=>e.name);
+    { const bal = r2_(ents.reduce((t, e)=>t + e.amt, 0)); if(ents.length && Math.abs(bal) > 1) addIssue('Warning', 'Voucher', curV.ref, 'Debit and credit differ by ' + Math.abs(bal), 'Check this voucher in Tally (it is imported as it is, so the books may not tally)', curV.date); }
     if(kind === 'sale' || kind === 'purchase' || kind === 'credit_note' || kind === 'debit_note'){
       const sale = !isPur_(kind), pName = q(el, 'PARTYLEDGERNAME') || (ents.find(e=>e.party) || {}).name || '', tx = { cg:0, sg:0, ig:0 };
       let gTot = 0, gName = '', gMax = 0;
@@ -9644,17 +9767,23 @@ let lastPE = '';
       });
       const synthetic = !lines.length; if(synthetic) lines.push({ desc:gName || (sale ? 'Sales' : 'Purchase'), hsn:'', qty:1, unit:unitDefault_(), rate:r2_(gTot), disc:0, gst:0 });
       const val = l=>l.qty * l.rate * (1 - l.disc / 100), taxable = lines.reduce((t, l)=>t + val(l), 0), taxAmt = tx.cg + tx.sg + tx.ig, pct = taxable > 0 ? near(taxAmt / taxable * 100) : 0;
-      const byItem = lines.reduce((t, l)=>t + val(l) * (Number((findI(l.desc) || {}).gst) || 0) / 100, 0), useItem = !synthetic && lines.every(l=>findI(l.desc)) && Math.abs(byItem - taxAmt) < 1;
-      lines.forEach(l=>{ const it = findI(l.desc); if(it && l.altQty && l.altUnit && !it.altUnit && l.qty){ it.altUnit = l.altUnit; it.altConv = Math.round(l.qty / l.altQty * 1000) / 1000; } if(it && it.mrp) l.mrp = it.mrp; l.gst = useItem ? (Number(it.gst) || 0) : pct; l.hsn = it && it.hsn || ''; });
+      const byItem = lines.reduce((t, l)=>t + val(l) * igst(l.desc) / 100, 0), useItem = !synthetic && lines.every(l=>findI(l.desc)) && Math.abs(byItem - taxAmt) < 1;
+      lines.forEach(l=>{ const it = findI(l.desc); if(it && l.altQty && l.altUnit && !it.altUnit && l.qty){ it.altUnit = l.altUnit; it.altConv = Math.round(l.qty / l.altQty * 1000) / 1000; } if(it && it.mrp) l.mrp = it.mrp; l.gst = useItem ? igst(l.desc) : pct; l.hsn = ihsn(l.desc); });
       const pm = findP(pName) || {}, ps = tStateCode_(q(el, 'PLACEOFSUPPLY')) || pm.state || '', pst = tx.ig > 0 ? (ps && ps !== f.state ? ps : otherState) : f.state;
       const inv = { id:uid(), kind, no, date, partyName:pName || (sale ? 'Cash' : ''), partyGstin:(q(el, 'PARTYGSTIN') || pm.gstin || '').toUpperCase(), partyState:pst, pos:sale ? pst : '', reverseCharge:false, itcEligible:true, refNo:'', refDate:'', note:q(el, 'NARRATION'), status, partyAddr:pm.addr || '', shipTo:'', vehicleNo:'', dispatchThrough:'', orderNo:'', orderDate:'', otherRef:'', lines, createdAt:now, createdBy:'Tally import' };
       if(!inv.no) inv.no = nextNo(kind, false);
-      const key = ik(kind, inv.no, inv.partyName);
-      if(invKeys.has(key)){ st.dup++; return; }
-      invKeys.add(key);
+      let key = ik(kind, inv.no, inv.partyName); const mine = date + '|' + lc(inv.partyName);
+      if(invKeys.has(key)){
+        if((invSig.get(key) || new Set()).has(mine)){ st.dup++; addIssue('Info', 'Voucher', curV.ref, 'Already in the app (same number, date and party)', 'Nothing to do', curV.date); return; }
+        const base = inv.no, key0 = key; let k2 = 2; do{ inv.no = base + '/' + (k2++); key = ik(kind, inv.no, inv.partyName); }while(invKeys.has(key));
+        sigAdd(invSig, key0, mine);
+        addIssue('Warning', 'Voucher', curV.ref, 'Number ' + base + ' is already used by a different voucher (other date / party) - saved as ' + inv.no, 'Normal when two Tally voucher types share one number series', curV.date);
+      }
+      invKeys.add(key); sigAdd(invSig, key, mine);
       calcInvoice_(inv, f);
-      if(!synthetic) lines.forEach(l=>{ if(!findI(l.desc)) addItem({ id:uid(), name:l.desc, group:'', unit:l.unit, hsn:coDef_().hsn, gst:l.gst, openQty:'', purchaseRate:sale ? 0 : l.rate, markupPct:0, saleRate:sale ? l.rate : 0 }); });
-      if(inv.partyName && lc(inv.partyName) !== 'cash' && !findP(inv.partyName)) addParty({ id:uid(), name:inv.partyName, gstin:inv.partyGstin, state:inv.partyState, addr:'', open:0 });
+      { const pe = ents.find(e=>lc(e.name) === lc(pName)); const pa = pe ? Math.abs(pe.amt) : 0; if(pa && !synthetic && Math.abs(pa - inv.total) > 1) addIssue('Warning', 'Voucher', curV.ref, 'Party total in Tally is ' + r2_(pa) + ' but the app calculated ' + inv.total + (pName ? ' (' + pName + ')' : ''), 'Usually extra ledgers in the voucher (freight, packing, discount) or tax on those; the app keeps items and GST only', curV.date); }
+      if(!synthetic) lines.forEach(l=>{ if(!findI(l.desc)){ addIssue('Warning', 'Stock item', l.desc, 'Used in voucher ' + curV.ref + ' but not found in the masters - created with the company default HSN / GST', 'Import the Masters file first (or check the item name spelling in Tally)', curV.date); } if(!findI(l.desc)) addItem({ id:uid(), name:l.desc, group:'', unit:l.unit, hsn:coDef_().hsn, gst:l.gst, openQty:'', purchaseRate:sale ? 0 : l.rate, markupPct:0, saleRate:sale ? l.rate : 0 }); });
+      if(inv.partyName && lc(inv.partyName) !== 'cash' && !findP(inv.partyName)){ addIssue('Warning', 'Ledger', inv.partyName, 'Party used in voucher ' + curV.ref + ' but not found in the masters - created without address / state', 'Import the Masters file first, then the vouchers', curV.date); } if(inv.partyName && lc(inv.partyName) !== 'cash' && !findP(inv.partyName)) addParty({ id:uid(), name:inv.partyName, gstin:inv.partyGstin, state:inv.partyState, addr:'', open:0 });
       invs.push(inv); return;
     }
     // payment / receipt / journal / contra
@@ -9666,34 +9795,44 @@ let lastPE = '';
       v = { kind, party:ot[0].name, mode:(g === 'cash' || /^cash\b/i.test(cb[0].name)) ? 'Cash' : 'Bank transfer', amount:Math.abs(ot[0].amt), alloc:[], lines:[] };
     } else v = { kind:'journal', lines:ents.map(e=>({ ledger:e.name, dr:e.amt < 0 ? Math.abs(e.amt) : 0, cr:e.amt > 0 ? e.amt : 0 })) };
     Object.assign(v, { id:uid(), no:no || nextNo(v.kind, true), date, ref:q(el, 'REFERENCE'), against:'', narration:q(el, 'NARRATION'), status, createdAt:now, createdBy:'Tally import' });
-    const vk = v.kind + '|' + v.no + '|' + date;
-    if(vKeys.has(vk)){ st.dup++; return; }
-    vKeys.add(vk);
+    let vk = v.kind + '|' + v.no + '|' + date; const vamt = r2_(ents.reduce((t, e)=>t + (e.amt < 0 ? -e.amt : 0), 0));
+    if(vKeys.has(vk)){
+      if((vSig.get(vk) || new Set()).has(vamt)){ st.dup++; addIssue('Info', 'Voucher', curV.ref, 'Already in the app (same number, date and amount)', 'Nothing to do', curV.date); return; }
+      const base = v.no, vk0 = vk; let k2 = 2; do{ v.no = base + '/' + (k2++); vk = v.kind + '|' + v.no + '|' + date; }while(vKeys.has(vk));
+      sigAdd(vSig, vk0, vamt);
+      addIssue('Warning', 'Voucher', curV.ref, 'Number ' + base + ' is already used by a different voucher on this date - saved as ' + v.no, 'Normal when two Tally voucher types share one number series', curV.date);
+    }
+    vKeys.add(vk); sigAdd(vSig, vk, vamt);
+    ents.forEach(e=>{ if(!lgOf(e.name)) addIssue('Warning', 'Ledger', e.name, 'Used in voucher ' + curV.ref + ' but not found in the masters - created as ' + (parents[lc(e.name)] || 'a guessed group'), 'Import the Masters file first', curV.date); });
     ents.forEach(e=>{ if(!lgOf(e.name)) ledgers[lc(e.name)] = parents[lc(e.name)] || (/cash/i.test(e.name) ? 'cash' : /bank/i.test(e.name) ? 'bank' : v.kind === 'receipt' ? 'iinc' : 'iexp'); });
     vchs.push(v);
   };
 
   bar(BT_('Reading masters', 'Masters \u092A\u095C \u0930\u0939\u0947 \u0939\u0948\u0902'), 1); await tick();
-  await scan(/<(LEDGER|STOCKITEM|STOCKGROUP)[\s>\/]/g, BT_('Reading masters', 'Masters \u092A\u095C \u0930\u0939\u0947 \u0939\u0948\u0902'), onMaster);
+  await scan(/<(LEDGER|STOCKITEM|STOCKGROUP|GROUP|VOUCHERTYPE)[\s>\/]/g, BT_('Reading masters', 'Masters \u092A\u095C \u0930\u0939\u0947 \u0939\u0948\u0902'), onMaster);
+  finishMasters();
   bar(BT_('Reading vouchers', 'Vouchers \u092A\u095C \u0930\u0939\u0947 \u0939\u0948\u0902'), 1); await tick();
   await scan(/<(VOUCHER)[\s>\/]/g, BT_('Reading vouchers', 'Vouchers \u092A\u095C \u0930\u0939\u0947 \u0939\u0948\u0902'), onVoucher);
 
   // ---- 3) confirm and save ----
   if(!st.seen){ let sn = ''; try{ sn = new TextDecoder(enc).decode(head); }catch(e){} return say(tyNoDataHtml_(sn) + (st.err ? '<div class="msg err" style="margin-top:6px;"><b>' + BT_('The records could not be read (broken XML):', 'रिकॉर्ड पढ़े नहीं जा सके (XML टूटा है):') + '</b><br><small>' + errs.map(h_).join('<br>') + '</small></div>' : '') + tyTagsHtml_(sn)); }
-  const nL = Object.keys(ledgers).length, tot = invs.length + vchs.length + parties.length + nL + items.length + groups.length;
+  const nL = Object.keys(ledgers).length, tot = invs.length + vchs.length + parties.length + nL + items.length + groups.length + st.fill;
+  window.tyLastIssues_ = issues; window.tyLastName_ = file.name;
   const errTxt = st.err ? `\n${st.err} ${BT_('damaged records skipped', '\u0916\u0930\u093E\u092C \u0930\u093F\u0915\u0949\u0930\u094D\u0921 \u091B\u094B\u095C\u0947 \u0917\u090F')}` : '';
-  if(!tot) return say(`<div class="msg info">${BT_('Nothing new found in this file.', '\u0907\u0938 \u092B\u093C\u093E\u0907\u0932 \u092E\u0947\u0902 \u0915\u0941\u091B \u0928\u092F\u093E \u0928\u0939\u0940\u0902 \u092E\u093F\u0932\u093E\u0964')} (${BT_('already present', '\u092A\u0939\u0932\u0947 \u0938\u0947 \u092E\u094C\u091C\u0942\u0926')}: ${st.dup}, ${BT_('skipped', '\u091B\u094B\u095C\u0947')}: ${st.skip}${st.err ? ', ' + BT_('damaged', '\u0916\u0930\u093E\u092C') + ': ' + st.err : ''})</div>`);
-  const sum = `${invs.length} ${BT_('sale / purchase / notes', '\u0938\u0947\u0932 / \u092A\u0930\u091A\u0947\u091C / \u0928\u094B\u091F')}\n${vchs.length} ${BT_('payment / receipt / journal', '\u092A\u0947\u092E\u0947\u0902\u091F / \u0930\u093F\u0938\u0940\u092A\u094D\u091F / \u091C\u0930\u094D\u0928\u0932')}\n${parties.length} ${BT_('parties', '\u092A\u093E\u0930\u094D\u091F\u093F\u092F\u093E\u0901')}\n${nL} ${BT_('ledgers', '\u0932\u0947\u091C\u0930')}\n${items.length} ${BT_('stock items', '\u0938\u094D\u091F\u0949\u0915 \u0906\u0907\u091F\u092E')}\n${groups.length} ${BT_('stock groups', '\u0938\u094D\u091F\u0949\u0915 \u0917\u094D\u0930\u0941\u092A')}\n(${BT_('already present', '\u092A\u0939\u0932\u0947 \u0938\u0947 \u092E\u094C\u091C\u0942\u0926')}: ${st.dup}, ${BT_('skipped', '\u091B\u094B\u095C\u0947')}: ${st.skip})${errTxt}`;
+  if(!tot) return say(tyIssueBtn_(issues) + `<div class="msg info">${BT_('Nothing new found in this file.', '\u0907\u0938 \u092B\u093C\u093E\u0907\u0932 \u092E\u0947\u0902 \u0915\u0941\u091B \u0928\u092F\u093E \u0928\u0939\u0940\u0902 \u092E\u093F\u0932\u093E\u0964')} (${BT_('already present', '\u092A\u0939\u0932\u0947 \u0938\u0947 \u092E\u094C\u091C\u0942\u0926')}: ${st.dup}, ${BT_('skipped', '\u091B\u094B\u095C\u0947')}: ${st.skip}${st.err ? ', ' + BT_('damaged', '\u0916\u0930\u093E\u092C') + ': ' + st.err : ''})</div>`);
+  const sum = `${invs.length} ${BT_('sale / purchase / notes', '\u0938\u0947\u0932 / \u092A\u0930\u091A\u0947\u091C / \u0928\u094B\u091F')}\n${vchs.length} ${BT_('payment / receipt / journal', '\u092A\u0947\u092E\u0947\u0902\u091F / \u0930\u093F\u0938\u0940\u092A\u094D\u091F / \u091C\u0930\u094D\u0928\u0932')}\n${parties.length} ${BT_('parties', '\u092A\u093E\u0930\u094D\u091F\u093F\u092F\u093E\u0901')}\n${nL} ${BT_('ledgers', '\u0932\u0947\u091C\u0930')}\n${items.length} ${BT_('stock items', '\u0938\u094D\u091F\u0949\u0915 \u0906\u0907\u091F\u092E')}\n${groups.length} ${BT_('stock groups', '\u0938\u094D\u091F\u0949\u0915 \u0917\u094D\u0930\u0941\u092A')}\n${st.fill ? '+ ' + st.fill + ' ' + BT_('existing records will be completed (HSN, GST, address, state - only blank fields)', 'मौजूदा रिकॉर्ड पूरे होंगे (HSN, GST, पता, राज्य - सिर्फ खाली जगह)') + '\n' : ''}(${BT_('already present', '\u092A\u0939\u0932\u0947 \u0938\u0947 \u092E\u094C\u091C\u0942\u0926')}: ${st.dup}, ${BT_('skipped', '\u091B\u094B\u095C\u0947')}: ${st.skip})${errTxt}`;
   say('');
-  if(!confirm(BT_('Add these from Tally?', 'Tally \u0938\u0947 \u092F\u0947 \u091C\u094B\u095C\u0947\u0902?') + '\n\n' + sum)) return;
+  if(!(await tyConfirm_(sum, issues, file.name))) return;
   bar(BT_('Saving\u2026 please wait', '\u0938\u0947\u0935 \u0939\u094B \u0930\u0939\u093E \u0939\u0948\u2026 \u0907\u0902\u0924\u095B\u093E\u0930 \u0915\u0930\u0947\u0902'), 99); await tick();
   const append = (arr, add)=>{ for(let i = 0; i < add.length; i++) arr.push(add[i]); };   // not push(...big): that fails on very large lists
   append(acctParties, parties); Object.assign(acctLedgers, ledgers); append(stockGroups, groups); append(stockItems, items); append(acctInvoices, invs); append(acctVouchers, vchs);
+  fills.forEach(fn=>fn());
+  if(st.fill){ acctInvoices.forEach(iv=>(iv.lines || []).forEach(l=>{ if(!l.hsn){ const it = stockItems.find(x=>lc(x.name) === lc(l.desc)); if(it && it.hsn) l.hsn = it.hsn; } })); }
   stockSave_(); vchSave_(); finSaveSettings_(); acctSave_();
   try{ logActivity('Tally Import', file.name + ' \u2014 ' + invs.length + ' bills, ' + vchs.length + ' vouchers'); }catch(e){}
   say('');
   render();
-  say(tyReportHtml_({ sum, why:st.why, dup:st.dup, err:st.err, errs }));
+  say(tyReportHtml_({ sum, why:st.why, dup:st.dup, err:st.err, errs }) + tyIssueBtn_(issues));
   if(!document.getElementById('tyMsg')) alert(BT_('Imported from Tally:', 'Tally \u0938\u0947 import \u0939\u0941\u0906:') + '\n\n' + sum);
 }
 
@@ -10212,6 +10351,7 @@ function ledgerForm_(o){
   const base = { name:o.name || '', under:o.under || (o.kind && isPur_(o.kind) ? 'Sundry Creditors' : 'Sundry Debtors'), addr:'', state:(f && f.state) || '', country:'India', pincode:'', whatsapp:'', gstin:'', reg:'unregistered', pan:'', open:'', side:'Dr', editKind:'', editKey:'', origName:'' };
   if(p) Object.assign(base, { name:p.name, under:partyGroup_(p), addr:p.addr || '', state:p.state || '', country:p.country || 'India', pincode:p.pincode || '', whatsapp:p.whatsapp || '', gstin:p.gstin || '', reg:p.reg || (p.gstin ? 'regular' : 'unregistered'), pan:p.pan || '', open:p.open ? String(p.open) : '', editKind:'party', editKey:p.id, origName:p.name });
   if(lk){ const g = acctLedgers[lk], u = m.parent || (LEDGER_UNDER_.find(x=>x[1] === g) || ['Indirect Expenses'])[0], op = Number(m.open) || 0; Object.assign(base, { name:m.name || lgDispMap_()[lk] || tNice_(lk), under:u, open:op ? String(Math.abs(op)) : '', side:op < 0 ? 'Cr' : 'Dr', editKind:'ledger', editKey:lk, origName:m.name || lgDispMap_()[lk] || tNice_(lk) }); }
+  tdsLoad_(base, p ? p.tds : (m && m.tds));
   lgDraft_ = base;
   const old = document.getElementById('lgOv'); if(old) old.remove();
   const ov = document.createElement('div'); ov.id = 'lgOv'; ov.className = 'tv'; ov.style.zIndex = 10020;
@@ -10241,8 +10381,8 @@ function lgRender_(focusId){
     f('GSTIN / UIN', `<input id="lgGstin" maxlength="15" style="text-transform:uppercase;width:190px;" value="${h_(d.gstin)}" oninput="lgGstin_(this.value)"> ${gOk}`) +
     f('Registration type', `<select onchange="lgDraft_.reg=this.value"><option value="regular" ${d.reg === 'regular' ? 'selected' : ''}>Regular</option><option value="composition" ${d.reg === 'composition' ? 'selected' : ''}>Composition</option><option value="unregistered" ${d.reg === 'unregistered' ? 'selected' : ''}>Unregistered / Consumer</option></select>`) +
     f('PAN / IT no.', `<input value="${h_(d.pan)}" maxlength="10" style="text-transform:uppercase;width:150px;" oninput="lgDraft_.pan=this.value.toUpperCase()">`) +
-    `<div class="subtle" style="font-size:12px;">GSTIN gives the State and PAN automatically. The name and address are not fetched from the GST portal; please type them.</div>`
-    : `<div class="subtle" style="font-size:13px;line-height:1.6;max-width:420px;">Ledgers such as Salary, Commission, Rent, Bank, Loan or Capital need only a name and the group they sit under. Use them in Payment, Receipt and Journal vouchers.</div>`;
+    `<div class="subtle" style="font-size:12px;">GSTIN gives the State and PAN automatically. The name and address are not fetched from the GST portal; please type them.</div>` + tdsBlockHtml_(d)
+    : `<div class="subtle" style="font-size:13px;line-height:1.6;max-width:420px;">Ledgers such as Salary, Commission, Rent, Bank, Loan or Capital need only a name and the group they sit under. Use them in Payment, Receipt and Journal vouchers.</div>` + tdsBlockHtml_(d);
   ov.innerHTML = `<div class="tv-top"><span>Ledger ${edit ? 'Alteration' : 'Creation'}</span><b>${h_(firm_().name || 'BahiAi')} (Running)</b><button class="tv-x" onclick="lgQuit_()">✕</button></div>
     <div class="tv-main"><div class="tv-form" style="display:flex;gap:30px;flex-wrap:wrap;align-items:flex-start;"><div style="flex:1;min-width:300px;">${left}</div><div style="flex:1;min-width:320px;">${right}</div></div></div>
     <div id="lgMsg" style="padding:0 18px;"></div>
@@ -10263,7 +10403,7 @@ function lgSave_(){
     if(d.gstin && !gstinValid_(d.gstin)) return err('GSTIN is not valid. Check it or clear it.');
     if(d.reg !== 'unregistered' && !d.gstin) return err('Regular and Composition parties need a GSTIN. Choose Unregistered if there is none.');
     if(d.whatsapp && d.whatsapp.length !== 10) return err('WhatsApp number must be 10 digits.');
-    const rec = { name, gstin:d.gstin, state:d.state, addr:d.addr.trim(), pincode:d.pincode, country:d.country, whatsapp:d.whatsapp, reg:d.reg, pan:d.pan, group:d.under, open:openN };
+    const rec = { name, gstin:d.gstin, state:d.state, addr:d.addr.trim(), pincode:d.pincode, country:d.country, whatsapp:d.whatsapp, reg:d.reg, pan:d.pan, group:d.under, open:openN, tds:tdsSave_(d) };
     // obj is function-scoped (var below)
     if(edit){
       const p = acctParties.find(x=>x.id === d.editKey); if(!p) return err('Ledger not found.');
@@ -10272,7 +10412,7 @@ function lgSave_(){
     } else { obj = Object.assign({ id:uid() }, rec); acctParties.push(obj); }
     acctSave_();
   } else {
-    const sgn = d.side === 'Cr' ? -1 : 1, obj0 = { name, parent:d.under, open:BS_GRPS_.includes(u[1]) ? sgn * openN : 0 };
+    const sgn = d.side === 'Cr' ? -1 : 1, obj0 = { name, parent:d.under, open:BS_GRPS_.includes(u[1]) ? sgn * openN : 0, tds:tdsSave_(d) };
     if(edit){
       const ok = d.editKey, nk = low;
       if(ok !== nk){ delete acctLedgers[ok]; const mm = lgMetaAll_(); delete mm[ok]; renameLedgerEverywhere_(d.origName, name); vchSave_(); }
@@ -10347,10 +10487,11 @@ function gwVoucherPick_(){
 /* =====================  GATEWAY OF ACCOUNTING  ===================== */
 let gwView = 'menu', gwQ = '', gwType = 'all', gwSel = 0, gwCtx_ = false, gwDay = null;
 const GW_MENU_ = [
-  ['MASTERS', [['Create', 'C', 'create'], ['Alter', 'A', 'alter'], ['Alter All', 'L', 'alterAll'], ['Inventory & Accounting Groups', 'G', 'groups']]],
-  ['TRANSACTIONS', [['Vouchers', 'V', 'vouchers'], ['Day Book', 'K', 'daybook']]],
-  ['REPORTS', [['Balance Sheet', 'B', 'bs'], ['Profit & Loss A/c', 'P', 'pl'], ['Trial Balance', 'T', 'tb'], ['Stock Summary', 'S', 'stock'], ['Outstanding (bill-wise)', 'O', 'out'], ['GSTR-1 - check & export', '1', 'g1'], ['GSTR-2B - check & export', '2', 'g2'], ['GSTR-3B - check & export', '3', 'g3'], ['Display More Reports', 'D', 'regs']]],
-  ['UTILITIES', [['Alter Company (GST, HSN & rate defaults)', 'Y', 'company'], ['Tally Export / Import', 'X', 'tally'], ['Voucher Numbering', 'M', 'vnum'], ['Opening Balances', 'N', 'opening']]]
+  ['MASTER PART', [['Create', 'C', 'create'], ['Alter', 'A', 'alter'], ['Alter All', 'L', 'alterAll'], ['Inventory & Accounting Groups', 'G', 'groups']]],
+  ['TRANSACTION PART', [['Vouchers', 'V', 'vouchers'], ['Day Book', 'K', 'daybook']]],
+  ['REPORT PART', [['Balance Sheet', 'B', 'bs'], ['Profit & Loss A/c', 'P', 'pl'], ['Trial Balance', 'T', 'tb'], ['Stock Summary', 'S', 'stock'], ['Stock Movement', 'H', 'movement'], ['Outstanding (bill-wise)', 'O', 'out'], ['Display More Reports', 'D', 'regs']]],
+  ['TAX REPORTS', [['GSTR-1 - check & export', '1', 'g1'], ['GSTR-2B - check & export', '2', 'g2'], ['GSTR-3B - check & export', '3', 'g3'], ['TDS Report', 'R', 'tds'], ['TDS Rules & Calculator', 'U', 'tdscalc']]],
+  ['UTILITY PART', [['Alter Company (GST, HSN & rate defaults)', 'Y', 'company'], ['Software Data Import Export', 'X', 'tally'], ['Voucher Numbering', 'M', 'vnum'], ['Opening Balances', 'N', 'opening']]]
 ];
 const GW_FLAT_ = GW_MENU_.reduce((a, s)=>a.concat(s[1]), []);
 function gwGo_(k){
@@ -10364,6 +10505,9 @@ function gwGo_(k){
   if(k === 'tb') return go('fin', ()=>{ finView = 'tb'; });
   if(k === 'opening') return go('fin', ()=>{ finView = 'open'; });
   if(k === 'stock') return go('stock', ()=>{ stockView = 'summary'; });
+  if(k === 'movement') return go('stock', ()=>{ stockView = 'movement'; });
+  if(k === 'tds') return tdsOpen_();
+  if(k === 'tdscalc') return tdsCalcOpen_();
   if(k === 'out') return go('vouchers', ()=>{ vchView = 'out'; });
   if(k === 'regs') return go('regHub');
   if(k === 'tally') return go('acct', ()=>{ acctView = 'tally'; });
@@ -11298,7 +11442,469 @@ async function catThumbWarm_(inv){
 /* first screen after opening: draw it once more now that every script is ready (avoids a blank dashboard) */
 setTimeout(()=>{ try{ if(typeof loaded !== 'undefined' && loaded && typeof render === 'function') render(); }catch(e){} }, 0);
 
+/* =====================  MOVEMENT SUMMARY (stock group / item wise)  ===================== */
+let mv_ = { from:'', to:'', group:'', q:'', party:'', mode:'both' };
+function mvSet_(k, v){ mv_[k] = v; render(); }
+function mvRows_(){
+  const from = mv_.from || fyOf_(todayIso_()).start, to = mv_.to || todayIso_();
+  const gOf = {}; stockItems.forEach(i=>{ gOf[lc_(i.name)] = i; });
+  const q = lc_(mv_.q), pq = lc_(mv_.party), by = {};
+  acctInvoices.forEach(inv=>{
+    if(!inv || inv.status === 'cancelled' || inv.date < from || inv.date > to) return;
+    if(pq && !lc_(inv.partyName).includes(pq)) return;
+    (inv.lines || []).forEach(l=>{
+      const k = lc_(l.desc); if(!k) return; const it = gOf[k], grp = it ? (it.group || '') : '';
+      if(mv_.group && grp !== mv_.group) return; if(q && !k.includes(q)) return;
+      const qty = Number(l.qty) || 0, amt = qty * (Number(l.rate) || 0) * (1 - (Number(l.disc) || 0) / 100);
+      const out = (inv.kind === 'sale' || inv.kind === 'debit_note') ;
+      const o = by[k] = by[k] || { name:String(l.desc).trim(), group:grp, unit:(it && it.unit) || l.unit || '', out:0, inn:0, rows:[], parties:{} };
+      if(out) o.out += qty; else o.inn += qty;
+      o.rows.push({ date:inv.date, kind:inv.kind, no:inv.no, party:inv.partyName || 'Cash', qty, rate:Number(l.rate) || 0, amt, out });
+      const p = o.parties[lc_(inv.partyName || 'Cash')] = o.parties[lc_(inv.partyName || 'Cash')] || { name:inv.partyName || 'Cash', out:0, inn:0, first:inv.date, last:inv.date };
+      if(out) p.out += qty; else p.inn += qty; if(inv.date < p.first) p.first = inv.date; if(inv.date > p.last) p.last = inv.date;
+    });
+  });
+  return Object.values(by).sort((a, b)=>(a.group + a.name).localeCompare(b.group + b.name));
+}
+function mvHtml_(){
+  const from = mv_.from || fyOf_(todayIso_()).start, to = mv_.to || todayIso_(), rows = mvRows_();
+  const n2 = x=>Math.round(x * 100) / 100, kl = { sale:'Sale', purchase:'Purchase', credit_note:'Credit note', debit_note:'Debit note' };
+  const ctl = `<div class="card" style="padding:10px;"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
+    <label>${BT_('From', 'से')}<br><input type="date" value="${from}" onchange="mvSet_('from',this.value)"></label>
+    <label>${BT_('To', 'तक')}<br><input type="date" value="${to}" onchange="mvSet_('to',this.value)"></label>
+    <label>${BT_('Stock group', 'स्टॉक ग्रुप')}<br><select onchange="mvSet_('group',this.value)"><option value="">${BT_('All groups', 'सभी ग्रुप')}</option>${[...new Set(stockItems.map(i=>i.group || '').filter(Boolean))].sort().map(g=>`<option ${mv_.group === g ? 'selected' : ''}>${h_(g)}</option>`).join('')}</select></label>
+    <label>${BT_('Item', 'आइटम')}<br><input value="${h_(mv_.q)}" placeholder="${BT_('Search item', 'आइटम खोजें')}" onchange="mvSet_('q',this.value)"></label>
+    <label>${BT_('Party', 'पार्टी')}<br><input value="${h_(mv_.party)}" placeholder="${BT_('Search party', 'पार्टी खोजें')}" onchange="mvSet_('party',this.value)"></label>
+    <label>${BT_('Show', 'दिखाएं')}<br><select onchange="mvSet_('mode',this.value)"><option value="both" ${mv_.mode === 'both' ? 'selected' : ''}>${BT_('Party summary + bills', 'पार्टी सार + बिल')}</option><option value="party" ${mv_.mode === 'party' ? 'selected' : ''}>${BT_('Party summary only', 'सिर्फ पार्टी सार')}</option></select></label>
+    <button class="btn-pill ghost" onclick="mvPrint_()">🖨️ ${BT_('Print', 'प्रिंट')}</button></div></div>`;
+  let lastG = null, out = '';
+  rows.slice(0, 300).forEach(o=>{
+    if(!mv_.group && o.group !== lastG){ lastG = o.group; const gt = rows.filter(x=>x.group === o.group).reduce((t, x)=>[t[0] + x.out, t[1] + x.inn], [0, 0]); out += `<h3 style="margin:14px 0 4px;color:#173c6b;">🗂️ ${h_(o.group || BT_('(No group)', '(बिना ग्रुप)'))} <small style="font-weight:400;">- ${BT_('Out', 'बिका')} ${n2(gt[0])} · ${BT_('In', 'आया')} ${n2(gt[1])}</small></h3>`; }
+    const ps = Object.values(o.parties).sort((a, b)=>(b.out + b.inn) - (a.out + a.inn));
+    out += `<details open style="background:#fff;border:1px solid #dfe8d0;border-radius:6px;margin:6px 0;padding:6px 10px;"><summary><b>${h_(o.name)}</b> <span class="subtle">${BT_('Out', 'बिका')} ${n2(o.out)} · ${BT_('In', 'आया')} ${n2(o.inn)} ${h_(o.unit)}</span></summary>
+      <table class="acct-tbl" style="margin:6px 0;"><thead><tr><th>${BT_('Party', 'पार्टी')}</th><th class="r">${BT_('Supplied / sold', 'सप्लाई / बिका')}</th><th class="r">${BT_('Received / bought', 'आया / खरीदा')}</th><th>${BT_('First date', 'पहली तारीख')}</th><th>${BT_('Last date', 'आखिरी तारीख')}</th></tr></thead><tbody>${ps.map(p=>`<tr><td>${h_(p.name)}</td><td class="r">${n2(p.out)}</td><td class="r">${n2(p.inn)}</td><td>${dmy_(p.first)}</td><td>${dmy_(p.last)}</td></tr>`).join('')}</tbody></table>
+      ${mv_.mode === 'both' ? `<table class="acct-tbl"><thead><tr><th>${BT_('Date', 'तारीख')}</th><th>${BT_('Type', 'टाइप')}</th><th>${BT_('No.', 'नं.')}</th><th>${BT_('Party', 'पार्टी')}</th><th class="r">${BT_('Qty', 'मात्रा')}</th><th class="r">${BT_('Rate', 'रेट')}</th><th class="r">${BT_('Amount', 'रकम')}</th></tr></thead><tbody>${o.rows.sort((a, b)=>a.date < b.date ? -1 : a.date > b.date ? 1 : 0).slice(0, 400).map(r=>`<tr><td>${dmy_(r.date)}</td><td style="color:${r.out ? '#a03' : '#165'}">${kl[r.kind] || r.kind}${r.out ? ' ↗' : ' ↙'}</td><td>${h_(r.no)}</td><td>${h_(r.party)}</td><td class="r">${n2(r.qty)}</td><td class="r">${inr_(r.rate)}</td><td class="r">${inr_(r.amt)}</td></tr>`).join('')}</tbody></table>` : ''}</details>`;
+  });
+  return `<div class="card"><h2>🔄 ${BT_('Stock Movement', 'स्टॉक मूवमेंट')}</h2><div class="subtle">${BT_('Which party each stock group / item went to or came from, and on which dates. ↗ = supplied (sale / purchase return), ↙ = received (purchase / sales return).', 'हर स्टॉक ग्रुप / आइटम किस पार्टी को गया या किससे आया और किस-किस तारीख को। ↗ = सप्लाई, ↙ = आवक।')}</div></div>${ctl}<div id="mvOut">${out || `<div class="empty">${BT_('No movement in this period.', 'इस अवधि में कोई मूवमेंट नहीं।')}</div>`}</div>`;
+}
+function mvPrint_(){
+  const w = window.open('', '_blank'); if(!w) return alert(BT_('Allow pop-ups to print.', 'प्रिंट के लिए pop-up चालू करें।'));
+  w.document.write(`<html><head><title>Stock Movement</title><style>body{font-family:Arial;font-size:12px}table{border-collapse:collapse;width:100%;margin:4px 0}td,th{border:1px solid #999;padding:3px 5px;text-align:left}.r{text-align:right}summary{font-weight:700}</style></head><body><h3>${h_(COMPANY_NAME)} - Movement summary (${dmy_(mv_.from || fyOf_(todayIso_()).start)} to ${dmy_(mv_.to || todayIso_())})</h3>${(document.getElementById('mvOut') || {}).innerHTML || ''}<script>setTimeout(()=>print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+/* =====================  TDS REPORT  ===================== */
+let tds_ = { from:'', to:'' };
+function tdsOpen_(){ tds_.from = tds_.from || fyOf_(todayIso_()).start; tds_.to = tds_.to || todayIso_(); tdsPaint_(); }
+function tdsScan_(){
+  const from = tds_.from, to = tds_.to, isT = n=>/\btds\b|tds[-_ ]|[-_ ]tds|tcs/i.test(String(n || '')), rows = [];
+  acctVouchers.forEach(v=>{
+    if(!v || v.status === 'cancelled' || v.date < from || v.date > to) return;
+    if(v.kind === 'journal'){
+      const ls = v.lines || [];
+      ls.filter(l=>isT(l.ledger)).forEach(l=>{ const others = ls.filter(x=>x !== l && !isT(x.ledger)).map(x=>x.ledger).join(', '); rows.push({ date:v.date, type:'Journal', no:v.no, ledger:l.ledger, party:others, dr:Number(l.dr) || 0, cr:Number(l.cr) || 0, narr:v.narration || '' }); });
+    } else if((v.kind === 'payment' || v.kind === 'receipt') && isT(v.party)){
+      const a = Number(v.amount) || 0; rows.push({ date:v.date, type:v.kind === 'payment' ? 'Payment' : 'Receipt', no:v.no, ledger:v.party, party:v.mode || '', dr:v.kind === 'payment' ? a : 0, cr:v.kind === 'receipt' ? a : 0, narr:v.narration || '' });
+    }
+  });
+  return rows.sort((a, b)=>a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+function tdsPaint_(){
+  const old = document.getElementById('tdsOv'); if(old) old.remove();
+  const rows = tdsScan_(), by = {}; rows.forEach(r=>{ const o = by[lc_(r.ledger)] = by[lc_(r.ledger)] || { name:r.ledger, dr:0, cr:0 }; o.dr += r.dr; o.cr += r.cr; });
+  const recv = n=>/receiv|asset|deducted by|tcs/i.test(n);
+  const ov = document.createElement('div'); ov.id = 'tdsOv'; ov.className = 'gw-ov';
+  ov.innerHTML = `<div class="gw-box"><div class="gw-box-h"><b>${BT_('TDS Report', 'TDS रिपोर्ट')}</b><button onclick="document.getElementById('tdsOv').remove()">✕</button></div>
+   <div style="padding:10px 14px;overflow:auto;">
+    <div class="gc-per" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;"><label>${BT_('From', 'से')} <input type="date" value="${tds_.from}" onchange="tds_.from=this.value;tdsPaint_()"></label><label>${BT_('To', 'तक')} <input type="date" value="${tds_.to}" onchange="tds_.to=this.value;tdsPaint_()"></label></div>
+    ${rows.length ? '' : `<div class="msg info">${BT_('No TDS entries in this period. Create ledgers with TDS in the name (for example "TDS Payable 194C" under Duties & Taxes, or "TDS Receivable" under Current Assets) and use them in Journal or Payment / Receipt vouchers.', 'इस अवधि में TDS की कोई एंट्री नहीं। नाम में TDS वाले लेजर बनाएं (जैसे Duties & Taxes में "TDS Payable 194C" या Current Assets में "TDS Receivable") और उन्हें Journal या Payment / Receipt में इस्तेमाल करें।')}</div>`}
+    ${Object.keys(by).length ? `<table class="gc-tbl"><thead><tr><th>${BT_('TDS ledger', 'TDS लेजर')}</th><th>${BT_('Type', 'प्रकार')}</th><th class="r">${BT_('Deducted / credited', 'कटा / जमा (Cr)')}</th><th class="r">${BT_('Paid / adjusted', 'जमा किया / समायोजित (Dr)')}</th><th class="r">${BT_('Balance', 'शेष')}</th></tr></thead><tbody>${Object.values(by).map(o=>`<tr><td>${h_(o.name)}</td><td>${recv(o.name) ? BT_('Receivable (deducted from us)', 'प्राप्य (हमसे कटा)') : BT_('Payable (we deduct)', 'देय (हम काटते हैं)')}</td><td class="r">${inr_(o.cr)}</td><td class="r">${inr_(o.dr)}</td><td class="r"><b>${inr_(recv(o.name) ? o.dr - o.cr : o.cr - o.dr)}</b></td></tr>`).join('')}</tbody></table>` : ''}
+    ${rows.length ? `<table class="gc-tbl"><thead><tr><th>${BT_('Date', 'तारीख')}</th><th>${BT_('Voucher', 'वाउचर')}</th><th>${BT_('TDS ledger', 'TDS लेजर')}</th><th>${BT_('Party / against', 'पार्टी / सामने')}</th><th class="r">Dr</th><th class="r">Cr</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${dmy_(r.date)}</td><td>${r.type} ${h_(r.no)}</td><td>${h_(r.ledger)}</td><td>${h_(r.party)}</td><td class="r">${r.dr ? inr_(r.dr) : ''}</td><td class="r">${r.cr ? inr_(r.cr) : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+   </div><div class="tv-bottom"><button onclick="tdsCsv_()">⬇️ CSV</button><button onclick="tdsCalcOpen_()">🧮 TDS Calculator</button><button onclick="tdsRulesOpen_()">📖 TDS Rules</button><button onclick="document.getElementById('tdsOv').remove()">${BT_('Close', 'बंद करें')}</button></div></div>`;
+  ov.addEventListener('click', e=>{ if(e.target === ov) ov.remove(); });
+  document.body.appendChild(ov);
+}
+function tdsCsv_(){
+  const q = s=>'"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
+  const t = ['Date,Voucher,TDS ledger,Party,Dr,Cr'].concat(tdsScan_().map(r=>[dmy_(r.date), r.type + ' ' + r.no, r.ledger, r.party, r.dr, r.cr].map(q).join(','))).join('\n');
+  bkDownload_(new Blob(['﻿' + t], { type:'text/csv' }), 'TDS-report-' + tds_.from + '-to-' + tds_.to + '.csv');
+}
+/* =====================  GST Reports tab (outside) now opens the same check & correct windows  ===================== */
+function renderGstTab(main){
+  const f = firm_();
+  if(!f.ok){ renderAcct(main); return; }
+  const b = (fn, ic, t, d)=>`<button class="gw-pk" style="border:1px solid #dce6d0;border-radius:8px;margin:6px 0;" onclick="${fn}"><span><b>${ic} ${t}</b><br><small>${d}</small></span><span>›</span></button>`;
+  main.innerHTML = `<div class="card"><h2>📑 ${BT_('GST Reports', 'GST रिपोर्ट')}</h2><div class="subtle">${BT_('Each report opens a check window first: errors and warnings are listed, click any one to correct the voucher, then export.', 'हर रिपोर्ट पहले जांच विंडो खोलती है: गलतियां और चेतावनी दिखती हैं, किसी पर क्लिक करके वाउचर सुधारें, फिर एक्सपोर्ट करें।')}</div>
+    ${b("gstChk_('1')", '🧾', 'GSTR-1', BT_('Sales - check, correct & export', 'बिक्री - जांच, सुधार और एक्सपोर्ट'))}
+    ${b("gstChk_('2')", '📥', 'GSTR-2B', BT_('Purchases - reconcile, correct & export', 'खरीद - मिलान, सुधार और एक्सपोर्ट'))}
+    ${b("gstChk_('3b')", '📊', 'GSTR-3B', BT_('Tax summary - check & export', 'टैक्स सार - जांच और एक्सपोर्ट'))}
+    ${b('tdsOpen_()', '💼', BT_('TDS Report', 'TDS रिपोर्ट'), BT_('TDS payable / receivable entries', 'TDS देय / प्राप्य एंट्री'))}</div>`;
+}
 
+/* ===== up10: import pre-check window, problem-list download, Excel / CSV / JSON import ===== */
+function tyCount_(issues){ const c = { Error:0, Warning:0, Info:0 }; (issues || []).forEach(i=>{ c[i.sev] = (c[i.sev] || 0) + 1; }); return c; }
+function tyIssueBtn_(issues){
+  if(!issues || !issues.length) return '';
+  const c = tyCount_(issues);
+  return `<div class="msg ${c.Error ? 'err' : 'info'}" style="margin:8px 0;">📋 <b>${BT_('Check result', 'जांच का नतीजा')}:</b> ${c.Error} ${BT_('errors', 'error')}, ${c.Warning} ${BT_('warnings', 'warning')}, ${c.Info} ${BT_('information', 'सूचना')}
+    <div style="margin-top:6px;"><button class="btn-pill alt" onclick="tyIssueDl_()">⬇️ ${BT_('Download error file', 'Error फाइल डाउनलोड करें')}</button></div></div>`;
+}
+function tyIssueRows_(issues){
+  const ord = { Error:0, Warning:1, Info:2 };
+  const d8 = d=>/^\d{8}$/.test(String(d || '')) ? dmy_(tIso_(d)) : (d || '');
+  return [[BT_('Severity', 'गंभीरता'), BT_('Where', 'कहां'), BT_('Name / voucher', 'नाम / वाउचर'), BT_('Date', 'तारीख'), BT_('Problem', 'समस्या'), BT_('How to fix', 'कैसे ठीक करें')]]
+    .concat(issues.slice().sort((a, b)=>(ord[a.sev] - ord[b.sev]) || String(a.area).localeCompare(b.area)).map(i=>[i.sev, i.area, i.ref, d8(i.date), i.reason, i.fix]));
+}
+function tyIssueDl_(){
+  const issues = window.tyLastIssues_ || []; if(!issues.length) return alert(BT_('No problems to save.', 'सेव करने के लिए कोई समस्या नहीं।'));
+  const rows = tyIssueRows_(issues), c = tyCount_(issues), base = 'Import-check-' + String(window.tyLastName_ || 'file').replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_').slice(0, 40) + '-' + todayIso_();
+  const sum = [['Import check'], ['File', window.tyLastName_ || ''], ['Date', new Date().toLocaleString()], ['Errors', c.Error], ['Warnings', c.Warning], ['Information', c.Info], [],
+    ['Error = this record was NOT imported (or is wrong). Warning = imported, but something is missing or doubtful. Information = nothing to do.']];
+  if(typeof XLSX !== 'undefined'){
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch:9 }, { wch:14 }, { wch:30 }, { wch:11 }, { wch:70 }, { wch:70 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Problems'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), 'Summary'); XLSX.writeFile(wb, base + '.xlsx'); return;
+  }
+  const q = v=>'"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r=>r.map(q).join(',')).join('\r\n')], { type:'text/csv;charset=utf-8' })); a.download = base + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 800);
+}
+function tyConfirm_(sum, issues, fname){
+  return new Promise(res=>{
+    const old = document.getElementById('tyCfOv'); if(old) old.remove();
+    window.tyLastIssues_ = issues; window.tyLastName_ = fname;
+    const c = tyCount_(issues), top = issues.filter(i=>i.sev !== 'Info').slice(0, 8);
+    const ov = document.createElement('div'); ov.id = 'tyCfOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10300;display:flex;align-items:center;justify-content:center;padding:12px;';
+    ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:16px;">
+      <h3 style="margin:0 0 4px;color:#0288D1;">🔍 ${BT_('File checked - nothing is saved yet', 'फाइल की जांच हो गई - अभी कुछ सेव नहीं हुआ')}</h3>
+      <div class="subtle" style="margin-bottom:8px;">${h_(fname || '')}</div>
+      <div style="white-space:pre-line;background:#f3f8fc;border-radius:8px;padding:8px 10px;font-size:13px;">${h_(sum)}</div>
+      <div style="margin-top:10px;font-size:14px;"><b style="color:#c62828;">${c.Error}</b> ${BT_('errors', 'error')} · <b style="color:#b26a00;">${c.Warning}</b> ${BT_('warnings', 'warning')} · <b>${c.Info}</b> ${BT_('information', 'सूचना')}</div>
+      ${top.length ? `<table class="acct-tbl" style="margin-top:6px;font-size:12px;"><tbody>${top.map(i=>`<tr><td>${i.sev === 'Error' ? '🔴' : '🟠'}</td><td><b>${h_(i.ref)}</b><br>${h_(i.reason)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${issues.length > top.length ? `<div class="subtle" style="margin-top:4px;">${BT_('The full list (with how to fix each) is in the error file.', 'पूरी सूची (हर एक का समाधान सहित) error फाइल में है।')}</div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        ${issues.length ? `<button class="secondary" style="flex:1;min-width:150px;" onclick="tyIssueDl_()">⬇️ ${BT_('Download error file', 'Error फाइल डाउनलोड')}</button>` : ''}
+        <button class="primary" style="flex:1;min-width:150px;" id="tyCfYes">✅ ${BT_('Import now', 'अब Import करें')}</button>
+        <button class="secondary" style="flex:1;min-width:100px;" id="tyCfNo">${BT_('Cancel', 'रद्द')}</button></div></div>`;
+    document.body.appendChild(ov);
+    const done = v=>{ ov.remove(); res(v); };
+    document.getElementById('tyCfYes').onclick = ()=>done(true); document.getElementById('tyCfNo').onclick = ()=>done(false);
+  });
+}
+
+/* ---------- Excel / CSV / JSON import (masters) ---------- */
+const TYS_G_ = [[/debtor|creditor|customer|supplier|party/, 'party'], [/cash/, 'cash'], [/bank od|bank occ|secured|unsecured|loans? \(liab|^loan/, 'loan'], [/bank/, 'bank'], [/sales/, 'sales'], [/purchase/, 'purchase'], [/indirect exp|expenses \(indirect/, 'iexp'], [/direct exp|expenses \(direct/, 'dexp'], [/indirect inc|income \(indirect/, 'iinc'], [/direct inc|income \(direct/, 'dinc'], [/fixed asset/, 'fixed'], [/duties|tax/, 'tax'], [/current liab|provision|suspense/, 'liab'], [/capital|reserve/, 'capital'], [/asset|investment|deposit|stock-in-hand/, 'asset'], [/expense/, 'iexp'], [/income/, 'iinc']];
+const tysCode_ = g=>{ g = String(g || '').toLowerCase().trim(); const m = TYS_G_.find(x=>x[0].test(g)); return m ? m[1] : ''; };
+const TYS_A_ = {
+  name:['name', 'ledgername', 'partyname', 'itemname', 'stockitemname', 'particulars', 'customername', 'suppliername', 'item', 'party', 'ledger', 'stockitem', 'groupname', 'stockgroupname'],
+  gstin:['gstin', 'gstno', 'gstnumber', 'gstinuin', 'partygstin', 'gstregistrationno', 'gst'],
+  state:['state', 'statename', 'placeofsupply'], addr:['address', 'addr', 'address1', 'mailingaddress'],
+  open:['opening', 'openingbalance', 'openingbal', 'balance', 'obalance', 'opbal', 'openingamount'],
+  drcr:['drcr', 'dc', 'balancetype', 'openingtype', 'drorcr'],
+  group:['group', 'under', 'parent', 'ledgergroup', 'accountgroup', 'stockgroup', 'category', 'groupunder'],
+  unit:['unit', 'uom', 'units', 'baseunit'], hsn:['hsn', 'hsncode', 'hsnsac', 'sac', 'hsnsaccode'],
+  gstr:['gstrate', 'gstpercent', 'gstrateper', 'taxrate', 'rateofgst', 'igst', 'gst'],
+  oqty:['openingqty', 'openingquantity', 'qty', 'quantity', 'stock', 'openingstock'], orate:['openingrate', 'rate', 'purchaserate', 'cost', 'costprice', 'purchaseprice'],
+  srate:['salerate', 'sellingprice', 'saleprice', 'salesrate'], mrp:['mrp']
+};
+function tysNormKey_(k){ return String(k || '').toLowerCase().replace(/%/g, 'percent').replace(/[^a-z0-9]/g, ''); }
+function tysPick_(row, field, exclude){
+  const al = TYS_A_[field], keys = Object.keys(row);
+  for(const a of al){ const k = keys.find(x=>tysNormKey_(x) === a && !(exclude && exclude.includes(x))); if(k !== undefined && String(row[k]).trim() !== '') return row[k]; }
+  return '';
+}
+function tysNum_(v){ if(typeof v === 'number') return v; const n = parseFloat(String(v == null ? '' : v).replace(/[₹,\s]/g, '').replace(/%$/, '')); return isNaN(n) ? NaN : n; }
+function tySheetTemplate_(){
+  if(typeof XLSX === 'undefined') return alert(BT_('Excel tool is not loaded. Check internet and try again.', 'Excel टूल लोड नहीं हुआ। इंटरनेट देखकर फिर कोशिश करें।'));
+  const wb = XLSX.utils.book_new(), add = (n, rows)=>{ const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = rows[0].map(()=>({ wch:20 })); XLSX.utils.book_append_sheet(wb, ws, n); };
+  add('Parties', [['Name', 'Group', 'GSTIN', 'State', 'Address', 'Opening Balance', 'Dr/Cr'], ['Sample Traders', 'Sundry Debtors', '09ABCDE1234F1Z5', 'Uttar Pradesh', 'Main Market, Agra', 5000, 'Dr']]);
+  add('Ledgers', [['Name', 'Group', 'Opening Balance', 'Dr/Cr'], ['Office Rent', 'Indirect Expenses', 0, 'Dr'], ['HDFC Bank', 'Bank Accounts', 10000, 'Dr']]);
+  add('Stock Groups', [['Name', 'HSN', 'GST %'], ['Tops', '6109', 5]]);
+  add('Stock Items', [['Name', 'Stock Group', 'Unit', 'HSN', 'GST %', 'Opening Qty', 'Opening Rate', 'Sale Rate', 'MRP'], ['Sample Top', 'Tops', 'Pcs', '6109', 5, 10, 200, 276, 399]]);
+  XLSX.writeFile(wb, 'Import-template.xlsx');
+}
+async function tySheetImport_(file){
+  if(!file || tallyBusy_) return; tallyBusy_ = true;
+  const say = h=>{ const m = document.getElementById('tyMsg'); if(m) m.innerHTML = h; };
+  try{ await tySheetRun_(file, say); }
+  catch(e){ console.error(e); say('<div class="msg err">' + BT_('Import stopped, nothing was saved:', 'Import रुक गया, कुछ सेव नहीं हुआ:') + ' ' + h_(String((e && e.message) || e)) + '</div>'); }
+  finally{ tallyBusy_ = false; }
+}
+async function tySheetRun_(file, say){
+  const lc = s=>String(s || '').trim().toLowerCase(), issues = [], addIssue = (sev, area, ref, reason, fix)=>{ if(issues.length < 40000) issues.push({ sev, area, ref:String(ref || ''), date:'', reason, fix:fix || '' }); };
+  const P = [], I = [], L = [], G = [], INV = [], VCH = [];
+  const isJson = /\.json$/i.test(file.name);
+  say(`<div class="msg info">${BT_('Reading file…', 'फाइल पढ़ रहे हैं…')}</div>`);
+  const sheets = [];   // [name, [row objects]]
+  if(isJson){
+    let d; try{ d = JSON.parse((await file.text()).replace(/^﻿/, '')); }catch(e){ throw new Error(BT_('This is not a valid JSON file: ', 'यह सही JSON फाइल नहीं है: ') + e.message); }
+    const arr = v=>Array.isArray(v) ? v : [];
+    if(d && (d.acctParties || d.stockItems || d.acctInvoices || d.stockGroups || d.acctLedgers)){   // this app's own data
+      arr(d.acctParties).forEach(p=>p && p.name && P.push(Object.assign({ gstin:'', state:'', addr:'', open:0 }, p)));
+      arr(d.stockItems).forEach(i=>i && i.name && I.push(Object.assign({}, i)));
+      arr(d.stockGroups).forEach(g=>g && g.name && G.push({ name:g.name, hsn:g.hsn || '', gst:g.gst === undefined ? '' : g.gst }));
+      if(d.acctLedgers && typeof d.acctLedgers === 'object') Object.keys(d.acctLedgers).forEach(k=>L.push({ name:k, code:d.acctLedgers[k] }));
+      arr(d.acctInvoices).forEach(x=>x && x.id && INV.push(x)); arr(d.acctVouchers).forEach(x=>x && x.id && VCH.push(x));
+    } else if(d && typeof d === 'object'){
+      const m = { Parties:d.parties || d.customers || d.suppliers, Ledgers:d.ledgers, 'Stock Groups':d.groups || d.stockGroups, 'Stock Items':d.items || d.stock || d.stockItems };
+      Object.keys(m).forEach(k=>{ if(Array.isArray(m[k])) sheets.push([k, m[k]]); });
+      if(!sheets.length && Array.isArray(d)) sheets.push(['', d]);
+    }
+    if(!P.length && !I.length && !L.length && !G.length && !INV.length && !VCH.length && !sheets.length) throw new Error(BT_('No parties, ledgers or stock items found in this JSON file.', 'इस JSON में पार्टी, लेजर या स्टॉक आइटम नहीं मिले।'));
+  } else {
+    if(typeof XLSX === 'undefined') throw new Error(BT_('Excel tool is not loaded - check internet and try again.', 'Excel टूल लोड नहीं हुआ - इंटरनेट देखकर फिर कोशिश करें।'));
+    const wb = XLSX.read(await file.arrayBuffer(), { type:'array' });
+    wb.SheetNames.forEach(n=>sheets.push([n, XLSX.utils.sheet_to_json(wb.Sheets[n], { defval:'' })]));
+  }
+  sheets.forEach(([sn, rows])=>rows.forEach(r=>softRowFix_(r)));
+  // ---- sort rows of each sheet into parties / ledgers / items / groups ----
+  sheets.forEach(([sn, rows])=>{
+    if(!rows.length) return;
+    if(/^(sales|purchases?|invoices?|bills?|payments?|receipts?|vouchers?)$/i.test(String(sn).trim())){ addIssue('Info', 'Sheet', sn, 'Bills / vouchers sheet skipped - only masters (parties, ledgers, items) are imported from Excel / CSV', 'For bills and vouchers use a Tally XML file or this app\'s own JSON backup'); return; }
+    const keys = new Set(); rows.slice(0, 30).forEach(r=>Object.keys(r || {}).forEach(k=>keys.add(tysNormKey_(k))));
+    const has = (...a)=>a.some(x=>keys.has(x)), n0 = lc(sn);
+    let type = /stock\s*group|item\s*group/.test(n0) ? 'group' : /item|stock|product|goods/.test(n0) ? 'item' : /party|parties|customer|supplier|debtor|creditor/.test(n0) ? 'party' : /ledger/.test(n0) ? 'ledger' : /group/.test(n0) ? 'group' : '';
+    if(!type) type = has('hsn', 'hsncode', 'unit', 'uom', 'openingqty', 'qty', 'sellingprice', 'salerate') ? 'item' : has('gstin', 'gstno', 'state', 'address') ? 'party' : has('group', 'under', 'parent') ? 'ledger' : has('hsn') ? 'group' : '';
+    if(!type && /^(khatabook|okcredit)$/.test(tySoft_) && has('name', 'partyname', 'customername')) type = 'party';
+    if(!type){ addIssue('Warning', 'Sheet', sn, 'Could not understand what this sheet contains, so it was skipped', 'Name the sheet Parties, Ledgers, Stock Groups or Stock Items (see the template)'); return; }
+    rows.forEach((r, ix)=>{
+      const where = (sn ? sn + ' ' : '') + BT_('row', 'पंक्ति') + ' ' + (ix + 2), name = String(tysPick_(r, 'name') || '').trim();
+      if(Object.values(r).every(v=>String(v).trim() === '')) return;
+      if(!name){ addIssue('Error', type, where, 'Name is empty, row skipped', 'Fill the Name column'); return; }
+      const ref = name + ' (' + where + ')';
+      if(type === 'group'){ const hs = String(tysPick_(r, 'hsn') || '').trim(), gv = tysPick_(r, 'gstr'); G.push({ name, hsn:hs, gst:gv === '' ? '' : tysNum_(gv) }); return; }
+      if(type === 'item'){
+        const hsn = String(tysPick_(r, 'hsn') || '').replace(/\.0+$/, '').trim(), gv = tysPick_(r, 'gstr', ['GSTIN']), gst = gv === '' ? '' : tysNum_(gv), oq = tysPick_(r, 'oqty'), or = tysPick_(r, 'orate'), sr = tysPick_(r, 'srate'), mr = tysPick_(r, 'mrp');
+        if(gv !== '' && isNaN(gst)) addIssue('Warning', 'Stock item', ref, 'GST % "' + gv + '" is not a number', 'Write the rate as a number, e.g. 5, 12 or 18');
+        else if(gst !== '' && ![0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40].includes(gst)) addIssue('Warning', 'Stock item', ref, 'GST rate ' + gst + '% is not a standard slab', 'Check the rate');
+        const num = v=>{ const x = tysNum_(v); return isNaN(x) ? 0 : x; };
+        I.push({ name, group:String(tysPick_(r, 'group') || '').trim(), unit:String(tysPick_(r, 'unit') || '').trim(), hsn, gst:gst === '' || isNaN(gst) ? '' : gst, openQty:num(oq) || '', openRate:num(or) || '', purchaseRate:num(or), saleRate:num(sr), mrp:num(mr) || '', markupPct:0 }); return;
+      }
+      const grp = String(tysPick_(r, 'group') || '').trim(), code = type === 'party' && !grp ? 'party' : tysCode_(grp);
+      const ov = tysPick_(r, 'open'), dc = lc(tysPick_(r, 'drcr')); let open = ov === '' ? 0 : tysNum_(ov);
+      if(isNaN(open)){ addIssue('Warning', 'Opening balance', ref, 'Opening balance "' + ov + '" is not a number - taken as 0', 'Write it as a number'); open = 0; }
+      if(dc){ open = /^c|to pay|give|payable/.test(dc) ? -Math.abs(open) : Math.abs(open); } else if(/creditor|supplier/.test(lc(grp)) && open > 0) open = -open;
+      if(code === 'party' || type === 'party' && !grp){
+        const gstin = String(tysPick_(r, 'gstin') || '').toUpperCase().replace(/\s/g, ''), keys0 = Object.keys(r);
+        const addr = [tysPick_(r, 'addr')].concat(keys0.filter(k=>/^(address\s*[2-9]|city|district|pin\s*code|pincode|pin)$/i.test(k.trim())).map(k=>r[k])).map(x=>String(x || '').trim()).filter(Boolean).join(', ');
+        let stc = tStateCode_(tysPick_(r, 'state'));
+        if(gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) addIssue('Warning', 'Party', ref, 'GSTIN "' + gstin + '" is not in a valid format', 'Correct the GSTIN (15 characters)');
+        if(!stc && gstin && GST_STATES[gstin.slice(0, 2)]) stc = gstin.slice(0, 2);
+        if(!stc) addIssue('Warning', 'Party', ref, 'State is missing or not understood (' + (tysPick_(r, 'state') || 'blank') + ')', 'Write the full state name, e.g. Uttar Pradesh');
+        if(!addr) addIssue('Warning', 'Party', ref, 'Address is missing', 'Fill the Address column');
+        P.push({ name, gstin, state:stc, addr, open, tds:tysTds_(r) });
+      } else {
+        if(!code && grp) addIssue('Warning', 'Ledger', ref, 'Group "' + grp + '" is not recognised - imported as Indirect Expenses', 'Use a standard group such as Indirect Expenses, Bank Accounts, Sales Accounts');
+        if(!grp) addIssue('Warning', 'Ledger', ref, 'Group is empty - imported as Indirect Expenses', 'Fill the Group column');
+        L.push({ name, code:code === 'tax' ? 'liab' : (code || 'iexp') });
+      }
+    });
+  });
+  // ---- compare with what the app already has ----
+  const st = { dup:0, fill:0 }, fills = [], seenN = new Set();
+  const pMap = new Map(acctParties.map(p=>[lc(p.name), p])), iMap = new Map(stockItems.map(i=>[lc(i.name), i])), gMap = new Map(stockGroups.map(g=>[lc(g.name), g]));
+  const fillRec = (obj, patch)=>{ const ch = {}; Object.keys(patch).forEach(k=>{ const v = patch[k], o = obj[k]; if(v !== '' && v != null && v !== 0 && (o === '' || o == null || o === 0)) ch[k] = v; }); if(!Object.keys(ch).length) return; st.fill++; fills.push(()=>Object.assign(obj, ch)); };
+  const nP = [], nI = [], nG = [], nL = {}, nINV = [], nVCH = [];
+  const once = (kind, n)=>{ const k = kind + '|' + lc(n); if(seenN.has(k)){ addIssue('Warning', kind, n, 'Appears more than once in the file - the first one is used', 'Remove the duplicate row'); return false; } seenN.add(k); return true; };
+  G.forEach(g=>{ if(!once('Stock group', g.name)) return; const ex = gMap.get(lc(g.name)); if(ex){ st.dup++; fillRec(ex, { hsn:g.hsn, gst:g.gst }); } else nG.push({ id:uid(), name:g.name, hsn:g.hsn || '', gst:g.gst === undefined ? '' : g.gst }); });
+  const gAll = new Map([...stockGroups, ...nG].map(g=>[lc(g.name), g]));
+  P.forEach(p=>{ if(!once('Party', p.name)) return; const ex = pMap.get(lc(p.name)); if(ex){ st.dup++; fillRec(ex, { gstin:p.gstin, state:p.state, addr:p.addr }); } else nP.push(Object.assign({ id:uid() }, p)); });
+  L.forEach(l=>{ if(!once('Ledger', l.name)) return; if(pMap.has(lc(l.name)) || acctLedgers[lc(l.name)] || (typeof DEFAULT_LEDGER_GROUPS_ !== 'undefined' && DEFAULT_LEDGER_GROUPS_[lc(l.name)])){ st.dup++; return; } nL[lc(l.name)] = l.code; });
+  I.forEach(i=>{
+    if(!once('Stock item', i.name)) return;
+    const gi = i.group ? gAll.get(lc(i.group)) : null; let hsn = i.hsn, gst = i.gst;
+    if(!hsn && gi && gi.hsn){ hsn = gi.hsn; } if((gst === '' || gst == null) && gi && gi.gst !== '' && gi.gst != null) gst = gi.gst;
+    if(!hsn && !(iMap.get(lc(i.name)) || {}).hsn) addIssue('Warning', 'Stock item', i.name, 'HSN code is missing (not on the item and not on its stock group)', 'Fill the HSN column or set HSN on the stock group');
+    const ex = iMap.get(lc(i.name));
+    if(ex){ st.dup++; fillRec(ex, { hsn, gst:Number(gst) || 0, group:i.group }); return; }
+    if(i.group && !gAll.has(lc(i.group))){ const ng = { id:uid(), name:i.group, hsn:'', gst:'' }; nG.push(ng); gAll.set(lc(i.group), ng); }
+    nI.push(Object.assign({}, i, { id:i.id && !stockItems.some(x=>x.id === i.id) ? i.id : uid(), hsn:hsn || '', gst:Number(gst) || 0, unit:i.unit || unitDefault_(), group:i.group || '' }));
+  });
+  const hi = new Set(acctInvoices.map(x=>x.id)), hv = new Set(acctVouchers.map(x=>x.id));
+  INV.forEach(x=>{ if(hi.has(x.id)) st.dup++; else nINV.push(x); }); VCH.forEach(x=>{ if(hv.has(x.id)) st.dup++; else nVCH.push(x); });
+  const nLn = Object.keys(nL).length, tot = nP.length + nI.length + nG.length + nLn + nINV.length + nVCH.length + st.fill;
+  window.tyLastIssues_ = issues; window.tyLastName_ = file.name;
+  const sum = `${nP.length} ${BT_('parties', 'पार्टियां')}\n${nLn} ${BT_('ledgers', 'लेजर')}\n${nI.length} ${BT_('stock items', 'स्टॉक आइटम')}\n${nG.length} ${BT_('stock groups', 'स्टॉक ग्रुप')}` + (nINV.length || nVCH.length ? `\n${nINV.length} ${BT_('bills', 'बिल')}, ${nVCH.length} ${BT_('vouchers', 'वाउचर')}` : '') + (st.fill ? `\n+ ${st.fill} ${BT_('existing records will be completed (only blank fields)', 'मौजूदा रिकॉर्ड पूरे होंगे (सिर्फ खाली जगह)')}` : '') + `\n(${BT_('already present', 'पहले से मौजूद')}: ${st.dup})`;
+  if(!tot) return say(tyIssueBtn_(issues) + `<div class="msg info">${BT_('Nothing new found in this file.', 'इस फाइल में कुछ नया नहीं मिला।')}</div>`);
+  say('');
+  if(!(await tyConfirm_(sum, issues, file.name))) return;
+  nP.forEach(p=>acctParties.push(p)); Object.assign(acctLedgers, nL); nG.forEach(g=>stockGroups.push(g)); nI.forEach(i=>stockItems.push(i)); nINV.forEach(x=>acctInvoices.push(x)); nVCH.forEach(x=>acctVouchers.push(x));
+  fills.forEach(fn=>fn());
+  stockSave_(); vchSave_(); finSaveSettings_(); acctSave_();
+  try{ logActivity('Excel/JSON Import', file.name + ' - ' + nP.length + ' parties, ' + nI.length + ' items'); }catch(e){}
+  render();
+  say(`<div class="msg info"><b>✅ ${BT_('Imported', 'Import हुआ')}</b><br>${sum.split('\n').map(h_).join('<br>')}</div>` + tyIssueBtn_(issues));
+}
+
+
+</script>
+
+<script id="tdsSoftUpgrade">
+/* ===== TDS master (Tally-style nature of payment), ledger-wise TDS Yes/No, calculator ===== */
+const TDS_NAT_ = [
+ ['193','193','Interest on securities',10,10,0,10000],['194','94','Dividend',10,10,0,10000],
+ ['194A','94A','Interest other than securities (bank / post office: limit 50,000)',10,10,0,10000],
+ ['194B','94B','Winnings from lottery / crossword / card game',30,30,10000,0],['194BB','4BB','Winnings from horse race',30,30,10000,0],
+ ['194C','94C','Payment to contractors / sub-contractors',1,2,30000,100000],['194D','94D','Insurance commission',2,10,0,20000],
+ ['194DA','4DA','Life insurance policy payout',2,2,0,100000],['194EE','4EE','NSS deposits',10,10,2500,0],
+ ['194G','94G','Commission on sale of lottery tickets',2,2,0,20000],['194H','94H','Commission or brokerage',2,2,0,20000],
+ ['194I(a)','4IA','Rent - plant & machinery',2,2,0,600000],['194I(b)','4IB','Rent - land, building, furniture',10,10,0,600000],
+ ['194IA','9IA','Transfer of immovable property (not agricultural)',1,1,5000000,0],['194IB','9IB','Rent by Individual/HUF (per month limit)',2,2,50000,0],
+ ['194J(a)','4JA','Fees for technical services / call centre',2,2,0,50000],['194J(b)','4JB','Professional fees / royalty / director fees',10,10,0,50000],
+ ['194K','94K','Mutual fund units income',10,10,0,10000],['194LA','4LA','Compensation for immovable property',10,10,0,500000],
+ ['194M','4M','Contract / commission / professional fees by Individual/HUF',2,2,0,5000000],['194O','4O','E-commerce operator - participant payments',0.1,0.1,0,500000],
+ ['194Q','4Q','Purchase of goods (buyer turnover above 10 Cr)',0.1,0.1,0,5000000,1],['194R','4R','Business perquisite / benefit',10,10,0,20000],
+ ['194S','4S','Virtual digital assets',1,1,10000,0],['194T','-','Partner remuneration / interest (from 1-Apr-2025)',10,10,0,20000]
+].map(a=>({k:a[0],code:a[1],name:a[2],ri:a[3],ro:a[4],sg:a[5],an:a[6],ex:!!a[7]}));
+const TDS_BY_ = {}; TDS_NAT_.forEach(t=>{ TDS_BY_[t.k] = t; });
+const tdsMoney_ = n=>n ? '₹' + Number(n).toLocaleString('en-IN') : '—';
+function tdsLoad_(d, c){ c = c || {}; d.tds = !!c.on; d.tdsSec = c.sec && TDS_BY_[c.sec] ? c.sec : '194C'; d.tdsDed = c.ded || 'oth'; d.tdsRate = c.rate == null ? '' : String(c.rate); }
+function tdsSave_(d){ return d.tds ? { on:true, sec:d.tdsSec, ded:d.tdsDed, rate:d.tdsRate === '' ? null : Number(d.tdsRate) } : { on:false }; }
+function tdsBlockHtml_(d){
+  const f = (l, h)=>`<div class="tv-field"><label>${l}</label>${h}</div>`, t = TDS_BY_[d.tdsSec] || TDS_NAT_[0];
+  const s = `<h4 style="margin:12px 0 6px;">TDS</h4>` + f('TDS applicable', `<select onchange="lgDraft_.tds=this.value==='Yes';lgRender_()"><option ${d.tds ? '' : 'selected'}>No</option><option ${d.tds ? 'selected' : ''}>Yes</option></select>`);
+  if(!d.tds) return s;
+  return s + f('Nature of payment', `<select style="max-width:300px;" onchange="lgDraft_.tdsSec=this.value;lgRender_()">${TDS_NAT_.map(x=>`<option value="${x.k}" ${x.k === d.tdsSec ? 'selected' : ''}>${x.k} - ${h_(x.name)}</option>`).join('')}</select>`) +
+    f('Deductee type', `<select onchange="lgDraft_.tdsDed=this.value;lgRender_()"><option value="ind" ${d.tdsDed === 'ind' ? 'selected' : ''}>Individual / HUF</option><option value="oth" ${d.tdsDed === 'oth' ? 'selected' : ''}>Company / Firm / Others</option></select>`) +
+    f('Rate override % (optional)', `<input type="number" step="any" style="width:100px;" value="${h_(d.tdsRate)}" placeholder="${d.tdsDed === 'ind' ? t.ri : t.ro}" oninput="lgDraft_.tdsRate=this.value">`) +
+    `<div class="subtle" style="font-size:12px;line-height:1.6;">Section ${t.k} · Return code ${t.code} · Individual/HUF ${t.ri}% · Others ${t.ro}% · Single payment limit ${tdsMoney_(t.sg)} · Yearly limit ${tdsMoney_(t.an)}${t.ex ? ' (TDS only on the amount above the limit)' : ''}<br>Party without PAN: ${t.k === '194Q' ? '5' : '20'}% (Sec 206AA).</div>`;
+}
+function tdsRate_(t, c, pan){ const r = (c && c.rate != null && c.rate !== '' && !isNaN(Number(c.rate))) ? Number(c.rate) : (c && c.ded === 'ind' ? t.ri : t.ro); return pan ? r : Math.max(r, t.k === '194Q' ? 5 : 20); }
+function tdsAuto_(p, date){
+  const fy = fyOf_(date), k = lc_(p.name); let pr = 0, dd = 0;
+  acctInvoices.forEach(i=>{ if(lc_(i.partyName) !== k || i.status === 'cancelled' || i.date < fy.start || i.date > date) return; const x = Number(i.taxable) || 0; if(i.kind === 'purchase') pr += x; else if(i.kind === 'debit_note') pr -= x; });
+  acctVouchers.forEach(v=>{ if(v.kind !== 'journal' || v.status === 'cancelled' || v.date < fy.start || v.date > date) return; const ls = v.lines || []; if(ls.some(l=>lc_(l.ledger) === k && Number(l.dr) > 0)) ls.forEach(l=>{ if(/tds/i.test(l.ledger) && Number(l.cr) > 0) dd += Number(l.cr); }); });
+  return { pr:r2_(pr), dd:r2_(dd) };
+}
+function tdsCompute_(p, amt, prior, ded){
+  const c = p.tds, t = TDS_BY_[c.sec] || TDS_NAT_[0], rate = tdsRate_(t, c, !!p.pan), tot = prior + amt; let base = 0, tds = 0, why = 'Below the limit - no TDS';
+  if(t.ex){ base = Math.max(0, tot - t.an) - Math.max(0, prior - t.an); tds = base * rate / 100; why = 'TDS on the amount above the yearly limit'; }
+  else if(t.an && tot > t.an){ base = tot; tds = Math.max(0, base * rate / 100 - ded); why = 'Yearly limit crossed - TDS on the whole year\'s total, less TDS already deducted'; }
+  else if(t.sg && amt > t.sg){ base = amt; tds = base * rate / 100; why = 'Single payment limit crossed - TDS on this amount'; }
+  return { t, rate, base:r2_(base), tds:Math.round(tds), why };
+}
+let tdsC_ = { party:'', amt:'', date:'', prior:null, ded:null };
+function tdsCalcOpen_(name){ tdsC_ = { party:name || '', amt:'', date:todayIso_(), prior:null, ded:null }; tdsCalcPaint_(); }
+function tdsCalcPaint_(){
+  const old = document.getElementById('tdsCalcOv'); if(old) old.remove();
+  const p = acctParties.find(x=>lc_(x.name) === lc_(tdsC_.party)), on = p && p.tds && p.tds.on, amt = Number(tdsC_.amt) || 0;
+  let res = '';
+  if(p && on){
+    const a = tdsAuto_(p, tdsC_.date); if(tdsC_.prior == null) tdsC_.prior = a.pr; if(tdsC_.ded == null) tdsC_.ded = a.dd;
+    const r = tdsCompute_(p, amt, Number(tdsC_.prior) || 0, Number(tdsC_.ded) || 0);
+    res = `<div class="msg info" style="margin-top:8px;"><b>Section ${r.t.k}</b> · rate ${r.rate}%${p.pan ? '' : ' (no PAN on party - higher rate)'}<br>${h_(r.why)}<br>Amount on which TDS applies: <b>${inr_(r.base)}</b><br>TDS to deduct: <b style="font-size:18px;">${inr_(r.tds)}</b> · Net payable to party: <b>${inr_(amt - r.tds)}</b></div>` +
+      (r.tds > 0 ? `<button class="btn-pill" style="margin-top:8px;" onclick="tdsMakeJv_(${r.tds},'${r.t.k}')">Create Journal (Party Dr / TDS Payable Cr)</button>` : '');
+  } else if(p) res = `<div class="msg err" style="margin-top:8px;">TDS is set to <b>No</b> for this ledger. Open the ledger (Alter) and set TDS applicable = Yes.</div>`;
+  const ov = document.createElement('div'); ov.id = 'tdsCalcOv'; ov.className = 'gw-ov';
+  ov.innerHTML = `<div class="gw-box"><div class="gw-box-h"><b>TDS Calculator</b><button onclick="document.getElementById('tdsCalcOv').remove()">✕</button></div><div style="padding:10px 14px;overflow:auto;">
+    <label>Party ledger<br><input list="tdsPl" style="width:100%;" value="${h_(tdsC_.party)}" onchange="tdsC_.party=this.value;tdsC_.prior=null;tdsC_.ded=null;tdsCalcPaint_()"><datalist id="tdsPl">${acctParties.map(x=>`<option value="${h_(x.name)}">${x.tds && x.tds.on ? 'TDS ' + h_(x.tds.sec) : ''}</option>`).join('')}</datalist></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><label>Date <input type="date" value="${tdsC_.date}" onchange="tdsC_.date=this.value;tdsC_.prior=null;tdsC_.ded=null;tdsCalcPaint_()"></label><label>This bill / payment (excl. GST) ₹ <input type="number" step="any" value="${h_(tdsC_.amt)}" onchange="tdsC_.amt=this.value;tdsCalcPaint_()"></label></div>
+    ${p && on ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><label>Earlier bills this FY ₹ <input type="number" step="any" value="${h_(tdsC_.prior)}" onchange="tdsC_.prior=this.value;tdsCalcPaint_()"></label><label>TDS already deducted this FY ₹ <input type="number" step="any" value="${h_(tdsC_.ded)}" onchange="tdsC_.ded=this.value;tdsCalcPaint_()"></label></div><div class="subtle" style="font-size:12px;">Filled from your purchase bills and journals; correct them if needed (do not count this bill twice).</div>` : ''}
+    ${res}</div><div class="tv-bottom"><button onclick="tdsRulesOpen_()">📖 TDS Rules</button><button onclick="document.getElementById('tdsCalcOv').remove()">Close</button></div></div>`;
+  document.body.appendChild(ov);
+}
+function tdsMakeJv_(tds, sec){
+  const p = acctParties.find(x=>lc_(x.name) === lc_(tdsC_.party)); if(!p) return;
+  const nm = 'TDS Payable ' + sec, k = lc_(nm);
+  if(!acctLedgers[k] && !acctParties.some(x=>lc_(x.name) === k)){ acctLedgers[k] = 'liab'; lgMetaSet_(k, { name:nm, parent:'Duties & Taxes', open:0 }); finSaveSettings_(); }
+  const date = tdsC_.date, amt = tdsC_.amt; document.getElementById('tdsCalcOv').remove();
+  vchOpen_('journal'); vchDraft_.date = date; vchDraft_.narration = 'TDS u/s ' + sec + ' on ' + p.name + ' (bill amount ' + amt + ')';
+  vchDraft_.lines = [{ ledger:p.name, dr:tds, cr:'' }, { ledger:nm, dr:'', cr:tds }]; vchForm_();
+}
+function tdsRulesOpen_(){
+  const old = document.getElementById('tdsRulesOv'); if(old) old.remove();
+  const ov = document.createElement('div'); ov.id = 'tdsRulesOv'; ov.className = 'gw-ov';
+  ov.innerHTML = `<div class="gw-box" style="max-width:900px;"><div class="gw-box-h"><b>TDS Rules - nature of payment, section, code, rate, limit</b><button onclick="document.getElementById('tdsRulesOv').remove()">✕</button></div><div style="padding:10px 14px;overflow:auto;">
+    <table class="gc-tbl"><thead><tr><th>Section</th><th>Code</th><th>Nature of payment</th><th class="r">Ind/HUF</th><th class="r">Others</th><th class="r">Single payment limit</th><th class="r">Yearly limit</th></tr></thead><tbody>${TDS_NAT_.map(t=>`<tr><td><b>${t.k}</b></td><td>${t.code}</td><td>${h_(t.name)}</td><td class="r">${t.ri}%</td><td class="r">${t.ro}%</td><td class="r">${tdsMoney_(t.sg)}</td><td class="r">${tdsMoney_(t.an)}</td></tr>`).join('')}</tbody></table>
+    <div class="subtle" style="font-size:12px;line-height:1.7;margin-top:8px;">• No PAN: 20% or the normal rate, whichever is higher (Sec 206AA); 194Q: 5%.<br>• Sections are the old Income-tax Act numbers, as Tally shows them. From 1-Apr-2026 the new Income-tax Act 2025 has new section numbers and returns are in Form 140 (was 26Q) - use the new code in your return utility.<br>• Rates and limits change in every Budget: check with your CA, and use "Rate override" in the ledger if a rate differs. Salary (192) and non-resident (195) are not included.</div></div><div class="tv-bottom"><button onclick="document.getElementById('tdsRulesOv').remove()">Close</button></div></div>`;
+  document.body.appendChild(ov);
+}
+function tysTds_(r){
+  const g = n=>{ const k = Object.keys(r).find(x=>tysNormKey_(x) === n); return k === undefined ? '' : String(r[k]).trim(); };
+  if(!/^(y|yes|true|1)/i.test(g('tdsapplicable'))) return undefined;
+  const s = g('tdssection').toUpperCase().replace(/^SECTION\s*/, ''), t = TDS_NAT_.find(x=>x.k.toUpperCase() === s);
+  return { on:true, sec:t ? t.k : '194C', ded:'oth', rate:null };
+}
+
+/* ===== Accounting software selector: Export / Import in that software's format ===== */
+const sc_ = s=>s.split(';').map(x=>x.split('|'));
+const SC_L = 'Name|name;Group|grp;Opening Balance|ob;Dr/Cr|dc;TDS Applicable|tds;TDS Section|tdssec';
+const SC_B = 'Date|date;Invoice No|no;Party Name|party;GSTIN|gstin;Item Name|item;HSN|hsn;Qty|qty;Rate|rate;GST %|gst;Taxable Amount|amt;Bill Total|total';
+const SC_I = 'Item Name|name;Group|grp;Unit|unit;HSN|hsn;GST %|gst;Opening Qty|oq;Purchase Rate|pr;Sale Rate|sr;MRP|mrp';
+const SC_P = 'Party Name|name;Group|grp;GSTIN|gstin;State|state;Address|addr;Mobile|phone;PAN|pan;Opening Balance|ob;Dr/Cr|dc;TDS Applicable|tds;TDS Section|tdssec';
+const SOFT_ = {
+  tally:{ n:'Tally Prime' },
+  busy:{ n:'Busy', P:sc_(SC_P), L:sc_(SC_L), I:sc_(SC_I), B:sc_(SC_B) },
+  zoho:{ n:'Zoho Books', P:sc_('Contact Name|name;Contact Type|ptype;GST Identification Number (GSTIN)|gstin;Place of Contact|state;Billing Address|addr;Phone|phone;PAN Number|pan;Opening Balance|ob'),
+    I:sc_('Item Name|name;Unit|unit;HSN/SAC|hsn;Intra State Tax Rate|gst;Opening Stock|oq;Purchase Rate|pr;Rate|sr'),
+    B:sc_('Invoice Date|date;Invoice Number|no;Customer Name|party;GST Identification Number (GSTIN)|gstin;Place of Supply|state;Item Name|item;HSN/SAC|hsn;Quantity|qty;Item Price|rate;Item Tax %|gst;Item Total|amt;Total|total'),
+    Bp:sc_('Bill Date|date;Bill Number|no;Vendor Name|party;GST Identification Number (GSTIN)|gstin;Source of Supply|state;Item Name|item;HSN/SAC|hsn;Quantity|qty;Rate|rate;Tax %|gst;Item Total|amt;Total|total') },
+  marg:{ n:'Marg ERP', P:sc_('Party Name|name;Group|grp;Address|addr;State|state;GSTIN|gstin;Mobile|phone;PAN|pan;Opening Balance|ob;Dr/Cr|dc;TDS Applicable|tds;TDS Section|tdssec'),
+    L:sc_(SC_L), I:sc_('Item Name|name;Company|grp;Unit|unit;HSN|hsn;GST %|gst;Opening Qty|oq;Purchase Rate|pr;Sale Rate|sr;MRP|mrp'), B:sc_('Date|date;Bill No|no;Party Name|party;GSTIN|gstin;Item Name|item;HSN|hsn;Qty|qty;Rate|rate;GST %|gst;Amount|amt;Net Amount|total') },
+  sap:{ n:'SAP Business One', P:sc_('CardCode|code;CardName|name;CardType|cardtype;GroupCode|grp;GSTIN|gstin;Address|addr;State|state;Phone1|phone;Balance|open;PAN|pan;TDS Applicable|tds;TDS Section|tdssec'),
+    L:sc_('AcctCode|code;AcctName|name;GroupMask|grp;Balance|ob;TDS Applicable|tds;TDS Section|tdssec'), I:sc_('ItemCode|code;ItemName|name;ItemsGroupCode|grp;InventoryUOM|unit;ChapterID (HSN)|hsn;GST %|gst;OnHand|oq;AvgPrice|pr;SalesPrice|sr'),
+    B:sc_('DocDate|date;DocNum|no;CardName|party;ItemName|item;Quantity|qty;Price|rate;TaxCode|gstcode;LineTotal|amt;DocTotal|total') },
+  vyapar:{ n:'Vyapar', P:sc_('Party Name|name;Contact No|phone;GSTIN|gstin;State|state;Billing Address|addr;Opening Balance|ob;Balance Type|bt'),
+    I:sc_('Item Name|name;Category|grp;Unit|unit;HSN|hsn;Tax Rate|gst;Opening Stock|oq;Purchase Price|pr;Sale Price|sr'), B:sc_('Date|date;Invoice No.|no;Party Name|party;Item Name|item;Quantity|qty;Rate|rate;Tax %|gst;Amount|amt;Total|total') },
+  mybillbook:{ n:'myBillBook', P:sc_('Party Name|name;Mobile Number|phone;GSTIN|gstin;State|state;Billing Address|addr;Opening Balance|ob;Balance Type|bt;Party Type|ptype'),
+    I:sc_('Item Name|name;Category|grp;Unit|unit;HSN|hsn;GST %|gst;Opening Stock|oq;Purchase Price|pr;Sale Price|sr'), B:sc_('Date|date;Invoice No|no;Party Name|party;Item Name|item;Qty|qty;Rate|rate;GST %|gst;Amount|amt;Total|total') },
+  khatabook:{ n:'Khatabook', P:sc_('Name|name;Mobile|phone;Balance|ob;Type|bt') },
+  okcredit:{ n:'OkCredit', P:sc_('Name|name;Phone|phone;Balance|ob;Type|bt') },
+  qb:{ n:'QuickBooks', P:sc_('Customer|name;Phone|phone;GSTIN|gstin;Billing Address|addr;Opening Balance|ob;Type|ptype'), I:sc_('Name|name;Category|grp;Unit|unit;HSN|hsn;Sales Price|sr;Cost|pr;Quantity on Hand|oq'), B:sc_(SC_B) },
+  generic:{ n:'Other / Generic Excel', P:sc_(SC_P), L:sc_(SC_L), I:sc_(SC_I), B:sc_(SC_B) }
+};
+let tySoft_ = 'tally';
+function softRowFix_(r){
+  const k = Object.keys(r).find(x=>/^(cardtype|partytype|contacttype|type)$/i.test(x.trim())); if(!k) return;
+  const gk = Object.keys(r).find(x=>['group', 'groupcode'].includes(tysNormKey_(x))); if(gk && String(r[gk]).trim()) return;
+  const v = String(r[k]).trim().toLowerCase();
+  if(/^(s$|supplier|vendor|creditor)/.test(v)) r.Group = 'Sundry Creditors'; else if(/^(c$|customer|debtor)/.test(v)) r.Group = 'Sundry Debtors';
+}
+['cardname', 'accountname', 'contactname', 'displayname', 'vendorname'].forEach(a=>TYS_A_.name.push(a));
+TYS_A_.gstin.push('gstidentificationnumbergstin'); TYS_A_.addr.push('billingaddress'); TYS_A_.state.push('placeofcontact', 'sourceofsupply'); TYS_A_.drcr.push('balancetype', 'type');
+TYS_A_.group.push('groupcode', 'itemsgroupcode'); TYS_A_.unit.push('inventoryuom'); TYS_A_.hsn.push('chapteridhsn'); TYS_A_.gstr.push('itemtaxpercent', 'taxpercent', 'intrastatetaxrate');
+TYS_A_.orate.push('avgprice'); TYS_A_.oqty.push('onhand', 'quantityonhand');
+function softData_(from, to){
+  const gs = c=>GST_STATES[c] || c || '';
+  const P = acctParties.map((p, i)=>{ const g = partyGroup_(p), cr = g === 'Sundry Creditors', o = Number(p.open) || 0; return { code:(cr ? 'V' : 'C') + String(i + 1).padStart(5, '0'), name:p.name, grp:g, ptype:cr ? 'Vendor' : 'Customer', cardtype:cr ? 'S' : 'C', gstin:p.gstin || '', state:gs(p.state), addr:p.addr || '', phone:p.whatsapp || '', pan:p.pan || '', open:o, ob:Math.abs(o), dc:o < 0 ? 'Cr' : 'Dr', bt:o < 0 ? 'To Pay' : 'To Collect', tds:p.tds && p.tds.on ? 'Yes' : 'No', tdssec:p.tds && p.tds.on ? p.tds.sec : '' }; });
+  const L = Object.keys(acctLedgers).map((k, i)=>{ const m = lgMeta_(k), o = Number(m.open) || 0; return { code:'A' + String(i + 1).padStart(5, '0'), name:m.name || lgDispMap_()[k] || tNice_(k), grp:m.parent || GRP_LABEL_[acctLedgers[k]] || '', ob:Math.abs(o), dc:o < 0 ? 'Cr' : 'Dr', tds:m.tds && m.tds.on ? 'Yes' : 'No', tdssec:m.tds && m.tds.on ? m.tds.sec : '' }; });
+  const I = stockItems.map((x, i)=>({ code:'I' + String(i + 1).padStart(5, '0'), name:x.name, grp:x.group || '', unit:x.unit || '', hsn:x.hsn || '', gst:x.gst == null ? '' : x.gst, oq:x.openQty || '', pr:x.purchaseRate || '', sr:x.saleRate || '', mrp:x.mrp || '' }));
+  const bills = k=>{ const o = []; acctInvoices.forEach(i=>{ if(i.kind !== k || i.status === 'cancelled' || i.date < from || i.date > to) return; (i.lines && i.lines.length ? i.lines : [{}]).forEach(l=>{ const q = Number(l.qty) || 0, r = Number(l.rate) || 0; o.push({ date:dmy_(i.date), no:i.no, party:i.partyName, gstin:i.partyGstin || '', state:gs(i.partyState), item:l.desc || '', hsn:l.hsn || '', qty:q, rate:r, gst:l.gst == null ? '' : l.gst, gstcode:'GST' + (l.gst || 0), amt:r2_(q * r), total:i.total }); }); }); return o; };
+  return { P, L, I, S:bills('sale'), U:bills('purchase') };
+}
+function softExport_(mode){
+  const s = SOFT_[tySoft_]; if(typeof XLSX === 'undefined') return alert('Excel tool is not loaded. Check internet and try again.');
+  const from = (document.getElementById('sfFrom') || {}).value || '0000-00-00', to = (document.getElementById('sfTo') || {}).value || '9999-12-31', D = softData_(from, to), sh = [];
+  const mk = (n, cols, rows)=>{ if(cols) sh.push([n, [cols.map(c=>c[0])].concat(rows.map(r=>cols.map(c=>r[c[1]] == null ? '' : r[c[1]])))]); };
+  mk('Parties', s.P, D.P); mk('Ledgers', s.L, D.L); mk('Items', s.I, D.I); mk('Sales', s.B, D.S); mk('Purchases', s.Bp || s.B, D.U);
+  const base = s.n.replace(/\W+/g, '_');
+  if(mode === 'csv') sh.forEach(([n, a], i)=>setTimeout(()=>bkDownload_(new Blob(['\ufeff' + XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(a))], { type:'text/csv' }), base + '-' + n + '.csv'), i * 700));
+  else { const wb = XLSX.utils.book_new(); sh.forEach(([n, a])=>{ const ws = XLSX.utils.aoa_to_sheet(a); ws['!cols'] = a[0].map(()=>({ wch:22 })); XLSX.utils.book_append_sheet(wb, ws, n); }); XLSX.writeFile(wb, base + '-export-' + todayIso_() + '.xlsx'); }
+  try{ logActivity('Export for ' + s.n, sh.map(x=>x[0] + ' ' + (x[1].length - 1)).join(', ')); }catch(e){}
+}
+function tySoftSet_(v){
+  tySoft_ = v; const t = document.getElementById('tyTallyBox'), s = document.getElementById('tySoftBox'), m = document.getElementById('tyMsg'); if(m) m.innerHTML = '';
+  if(t) t.style.display = v === 'tally' ? '' : 'none'; if(s){ s.style.display = v === 'tally' ? 'none' : ''; s.innerHTML = softPanel_(); }
+}
+function softPanel_(){
+  const s = SOFT_[tySoft_]; if(!s || !s.P) return '';
+  const fy = fyOf_(todayIso_()), b = (fn, l)=>`<button class="btn-pill alt" style="width:100%;margin-top:8px;text-align:left;" onclick="${fn}">${l}</button>`;
+  const has = [s.P && 'Parties', s.L && 'Ledgers', s.I && 'Items', s.B && 'Sales & Purchase bills'].filter(Boolean).join(', ');
+  return `<div style="margin-top:10px;"><b>📤 ${BT_('Export for', 'Export:')} ${h_(s.n)}</b>
+    <div class="subtle" style="margin:4px 0;">${BT_('Excel with ' + s.n + ' column names. Sheets: ' + has + '.', s.n + ' के कॉलम नाम वाली Excel। शीट: ' + has + '।')}</div>
+    ${s.B ? `<div class="subtle" style="margin:8px 0 4px;">${BT_('Period for bills', 'बिलों की अवधि')}</div><div style="display:flex;gap:8px;flex-wrap:wrap;"><input type="date" id="sfFrom" value="${fy.start}"><input type="date" id="sfTo" value="${todayIso_()}"></div>` : ''}
+    ${b("softExport_('xlsx')", '📊 Excel (.xlsx)')}${b("softExport_('csv')", '📄 CSV (' + BT_('one file per sheet', 'हर शीट की अलग फाइल') + ')')}</div>
+    <div style="margin-top:16px;"><b>📥 ${BT_('Import from', 'Import:')} ${h_(s.n)}</b>
+    <div class="subtle" style="margin:4px 0;">${BT_('Export your Parties / Items list from ' + s.n + ' as Excel or CSV and choose it here. Parties, ledgers and items are added; existing ones are not changed. Bills / vouchers are not imported from Excel.', s.n + ' से Parties / Items की Excel या CSV निकालकर यहां चुनें। पार्टी, लेजर, आइटम जुड़ेंगे; मौजूदा नहीं बदलेंगे। बिल / वाउचर Excel से import नहीं होते।')}</div>
+    ${b("document.getElementById('sfFile').click()", '📥 ' + BT_('Choose Excel / CSV file', 'Excel / CSV फाइल चुनें'))}
+    <input type="file" id="sfFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="tySheetImport_(this.files[0]);this.value=''"></div>`;
+}
+const _tpOld = tallyPanelHtml_;
+tallyPanelHtml_ = function(f){
+  const opts = Object.keys(SOFT_).map(k=>`<option value="${k}" ${k === tySoft_ ? 'selected' : ''}>${SOFT_[k].n}</option>`).join('');
+  return `<div style="margin-top:10px;"><b>🧾 ${BT_('Accounting software', 'अकाउंटिंग सॉफ्टवेयर')}</b><div class="subtle" style="margin:4px 0;">${BT_('Choose the software first - export and import then follow that software\'s format.', 'पहले सॉफ्टवेयर चुनें - export और import उसी के फॉर्मेट में होंगे।')}</div>
+    <select id="tySoftSel" style="width:100%;" onchange="tySoftSet_(this.value)">${opts}</select></div>
+    <div id="tyTallyBox" style="${tySoft_ === 'tally' ? '' : 'display:none'}">${_tpOld(f).replace('<div id="tyMsg" style="margin-top:12px;"></div>', '')}</div>
+    <div id="tySoftBox" style="${tySoft_ === 'tally' ? 'display:none' : ''}">${tySoft_ === 'tally' ? '' : softPanel_()}</div><div id="tyMsg" style="margin-top:12px;"></div>`;
+};
 </script>
 </body>
 </html>
