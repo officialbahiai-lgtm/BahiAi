@@ -967,14 +967,14 @@ const I18N = {
     enter_customer_err:'Please enter customer name',
     enter_brand_err:'Please enter brand name',
 
-    search_by_article:'Search by Article Number', article_ph:'Enter full or partial article number',
+    search_by_article:'Search by Item Name', article_ph:'Enter full or partial item name',
     matching_articles:'Matching Articles — Select One', no_article_found:'No order found for this article number',
     article:'Article', colours_ordered:'Colours ordered', brands_ordered:'Brands ordered',
     closing_set:'Closing Set', dispatched:'Dispatched',
     change:'Change', fully_dispatched:'Fully Dispatched', no_colour:'No Colour',
     no_colour_brand:'No Colour / Brand', optional_word:'optional', brand_ph_optional:'e.g. Hello Kids (leave blank to search all brands)',
 
-    search_dispatched:'Search Dispatched Orders', by_article_number:'By Article Number',
+    search_dispatched:'Search Dispatched Orders', by_article_number:'By Item Name',
     by_brand_name:'By Brand Name', by_customer_name:'By Customer Name', cust_ph_optional:'Enter customer name (optional)', by_date:'By Date', no_dispatched_orders:'No dispatched orders',
     no_dispatched_match:'match your search', no_dispatched_yet:'yet', total:'Total',
     whatsapp:'WhatsApp', print:'Print', delete_btn:'Delete', undo:'Undo',
@@ -1067,14 +1067,14 @@ const I18N = {
     enter_customer_err:'कृपया ग्राहक का नाम लिखें',
     enter_brand_err:'कृपया ब्रांड का नाम लिखें',
 
-    search_by_article:'आर्टिकल नंबर से खोजें', article_ph:'पूरा या आधा आर्टिकल नंबर लिखें',
+    search_by_article:'आइटम नाम से खोजें', article_ph:'पूरा या आधा आइटम नाम लिखें',
     matching_articles:'मिलते-जुलते आर्टिकल — एक चुनें', no_article_found:'इस आर्टिकल नंबर का कोई ऑर्डर नहीं मिला',
     article:'आर्टिकल', colours_ordered:'ऑर्डर किए गए कलर', brands_ordered:'ऑर्डर किए गए ब्रांड',
     closing_set:'क्लोज़िंग सेट', dispatched:'डिस्पैच हुआ',
     change:'बदलें', fully_dispatched:'पूरी तरह डिस्पैच', no_colour:'कोई कलर नहीं',
     no_colour_brand:'कोई कलर / ब्रांड नहीं', optional_word:'वैकल्पिक', brand_ph_optional:'जैसे Hello Kids (सभी ब्रांड देखने के लिए खाली छोड़ें)',
 
-    search_dispatched:'डिस्पैच ऑर्डर खोजें', by_article_number:'आर्टिकल नंबर से',
+    search_dispatched:'डिस्पैच ऑर्डर खोजें', by_article_number:'आइटम नाम से',
     by_brand_name:'ब्रांड नाम से', by_customer_name:'ग्राहक के नाम से', cust_ph_optional:'ग्राहक का नाम लिखें (वैकल्पिक)', by_date:'तारीख से', no_dispatched_orders:'कोई डिस्पैच ऑर्डर नहीं मिला',
     no_dispatched_match:'आपकी खोज से मेल नहीं खाता', no_dispatched_yet:'अभी तक', total:'कुल',
     whatsapp:'व्हाट्सएप', print:'प्रिंट', delete_btn:'डिलीट', undo:'वापस करें',
@@ -2787,7 +2787,7 @@ function render(){
   updateDatalists();
   if(!pushTried_ && !isCustomerUser_()){ pushTried_ = true; registerPush_(); }
   document.body.classList.remove('nologin');
-  main.className = (currentTab==='dashboard' || currentTab==='catalog' || currentTab==='custCatalog') ? 'wide' : '';
+  main.className = (currentTab==='dashboard' || currentTab==='catalog' || currentTab==='custCatalog' || ['acct','acctHub','fin','gst','stock','vouchers','regHub'].includes(currentTab)) ? 'wide' : '';
   document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active', navActive_(b)));
   const actBtn = document.querySelector('.navbtn.active'), pt = document.getElementById('pageTitle');
   if(pt) pt.textContent = actBtn && actBtn.lastChild ? actBtn.lastChild.textContent.trim() : '';
@@ -6343,6 +6343,7 @@ function catGridHtml_(){
     </div>`).join('')}</div>${total > list.length ? `<div style="text-align:center;margin:14px 0"><button class="btn-pill ghost" onclick="catShow+=150;onCatSearch(catSearch)">Show more (${total - list.length} more)</button></div>` : ''}`;
 }
 function renderCatalog(main){
+  catSM_ = null; try{ dataPull_().then(ch=>{ if(ch && currentTab === 'catalog') render(); }).catch(()=>{}); }catch(e){}   // same fresh figures as Stock Summary
   try{ catDriveDelFlush_(); }catch(e){}
   try{ window.catSyncRates_ && catSyncRates_(); }catch(e){}
   main.innerHTML = `
@@ -6387,7 +6388,7 @@ function openCatForm(id, keep){
     <label>Design Name / Number *</label>
     <input id="catName" class="fgap" value="${escapeHtml(c.name || '')}" placeholder="e.g. T16004">
     <div class="two fgap">
-      <div><label>Size</label><input id="catSizes" value="${escapeHtml(c.sizes || '')}" placeholder="e.g. 32/36"></div>
+      <div><label>Size</label><input id="catSizes" value="${escapeHtml(c.sizes || '')}" placeholder="e.g. 32/36" autocomplete="off" onfocus="szOpen_(this,true)" oninput="szFilter_()"></div>
       <div><label>Rate</label><input id="catRate" type="number" inputmode="decimal" value="${c.rate || ''}" placeholder="e.g. 543"></div>
     </div>
     <label>Brand (optional)</label>
@@ -7464,7 +7465,7 @@ function pubEditorHtml_(ci){
     <div class="pub-ent-h"><img data-cid="${it.id}" alt=""><div><b>${escapeHtml(it.name)}</b><div class="subtle">${r ? 'Rate: ₹' + r : ''}${it.sizes ? ' · Size: ' + escapeHtml(it.sizes) : ''}</div></div><button class="x" onclick="pubRemove(${ci})" title="Remove">🗑</button></div>
     ${chips.length ? `<div class="pub-chips">${chips.map(s=>`<button class="size-suggest-item" data-s="${escapeHtml(s)}" onclick="pubChip(${ci}, this.dataset.s)">${escapeHtml(s)}</button>`).join('')}</div>` : ''}
     ${ent.rows.map((row, ri)=>`<div class="pub-row">
-      <input placeholder="Size e.g. 32/36" value="${escapeHtml(row.size)}" oninput="pubSet(${ci},${ri},'size',this.value)">
+      <input placeholder="Size e.g. 32/36" value="${escapeHtml(row.size)}" autocomplete="off" data-x="${escapeHtml(it.sizes || '')}" onfocus="szOpen_(this,false)" oninput="pubSet(${ci},${ri},'size',this.value);szFilter_()">
       <input type="number" min="1" inputmode="numeric" value="${row.qty}" oninput="pubSet(${ci},${ri},'qty',this.value)">
       ${unitSelectHtml_('', row.unit || unitDefault_(), '', `pubSet(${ci},${ri},'unit',this.value)`)}
       <button onclick="pubDelRow(${ci},${ri})" title="Remove size">✕</button></div>`).join('')}
@@ -8174,10 +8175,10 @@ function stockCalc_(upto){   // stock position of every item, worked out from th
   stockItems.forEach(it=>{
     const k = it.name.trim().toLowerCase(); seen.add(k);
     const m = mv[k] || { inQ:0, inV:0, outQ:0 };
-    const oq = Number(it.openQty) || 0, orate = Number(it.openRate) || Number(it.purchaseRate) || 0;
-    const totQ = oq + m.inQ, avg = totQ > 0 ? (oq * orate + m.inV) / totQ : (Number(it.purchaseRate) || 0);
+    const oq = Number(it.openQty) || 0, orate = Number(it.openRate) || Number(it.purchaseRate) || 0, ov = Number(it.openValue) || (oq * orate);
+    const totQ = oq + m.inQ, avg = totQ > 0 ? (ov + m.inV) / totQ : (Number(it.purchaseRate) || 0);
     const close = oq + m.inQ - m.outQ;
-    rows.push({ item:it, name:it.name, group:it.group || '', unit:it.unit || '', open:oq, inQ:m.inQ, outQ:m.outQ, close, avg, value:close * avg, listed:true });
+    rows.push({ item:it, name:it.name, group:it.group || '', unit:it.unit || '', open:oq, inQ:m.inQ, outQ:m.outQ, close, avg, value:(oq === 0 && totQ <= 0 && ov > 0) ? ov : close * avg, listed:true });
   });
   Object.keys(mv).forEach(k=>{ if(seen.has(k)) return; const m = mv[k]; const avg = m.inQ > 0 ? m.inV / m.inQ : 0; rows.push({ item:null, name:m.name, group:'', unit:'', open:0, inQ:m.inQ, outQ:m.outQ, close:m.inQ - m.outQ, avg, value:(m.inQ - m.outQ) * avg, listed:false }); });
   return rows.sort((a, b)=>(a.group + a.name).localeCompare(b.group + b.name));
@@ -8631,7 +8632,7 @@ function vchDelete_(id){
 let finView = 'pl', finFrom = '', finTo = '';
 function fyStart_(){ const d = new Date(), y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return y + '-04-01'; }
 function prevDay_(ds){ const d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); }
-function openingStockBase_(){ return r2_(stockItems.reduce((t, i)=>t + (Number(i.openQty) || 0) * (Number(i.openRate) || Number(i.purchaseRate) || 0), 0)); }
+function openingStockBase_(){ return r2_(stockItems.reduce((t, i)=>t + (Number(i.openValue) || (Number(i.openQty) || 0) * (Number(i.openRate) || Number(i.purchaseRate) || 0)), 0)); }
 function finOpening_(){      // opening position; capital is the balancing figure, so the books always start balanced
   const o = acctOpening || {};
   const cash = Number(o.cash) || 0, bank = Number(o.bank) || 0, fixed = Number(o.fixed) || 0, loans = Number(o.loans) || 0, stock = openingStockBase_();
@@ -9127,15 +9128,17 @@ function acctForm_(){
   acctCalc_();
 }
 function acctLineHtml_(l, i, taxCol){
-  return `<div class="acct-line"><input class="w-desc" list="stockItemList" placeholder="${BT_('Item','आइटम')}" value="${escapeHtml(l.desc)}" oninput="acctLine_(${i},'desc',this.value)" onchange="acctPickItem_(${i},this.value);window.catCellRefresh_&&catCellRefresh_(${i})">
-    ${(window.catCellHtml_ && acctDraft_.kind === 'purchase') ? `<span id="catc_${i}" style="display:inline-block;min-width:72px;text-align:center;font-size:12px;">${catCellHtml_(l.desc, i)}</span>` : ''}
-    <input class="w-hsn" placeholder="HSN" value="${escapeHtml(l.hsn)}" inputmode="numeric" oninput="acctLine_(${i},'hsn',this.value)">
-    <input class="w-n" type="number" step="any" placeholder="${BT_('Qty','मात्रा')}" value="${l.qty}" oninput="acctLine_(${i},'qty',this.value)">
-    ${unitSelectHtml_('', l.unit || 'pcs', 'width:78px;', `acctLine_(${i},'unit',this.value)`)}
-    <input class="w-n" type="number" step="any" placeholder="${BT_('Rate','रेट')}" value="${l.rate}" oninput="acctLine_(${i},'rate',this.value)">
-    <input class="w-s" type="number" step="any" placeholder="Disc%" value="${l.disc}" oninput="acctLine_(${i},'disc',this.value)">
-    ${taxCol ? `<select class="w-s" onchange="acctLine_(${i},'gst',this.value)">${GST_RATES.map(r=>`<option value="${r}" ${Number(l.gst) === r ? 'selected' : ''}>${r}%${r === 12 || r === 28 ? ' (old)' : ''}</option>`).join('')}</select>` : ''}
-    ${acctDraft_.lines.length > 1 ? `<button class="x" onclick="acctDelLine_(${i})">✕</button>` : ''}</div>`;
+  const f = (cls, lab, col, html)=>`<div class="al-f ${cls}" style="--c:${col}"><span class="al-l">${lab}</span>${html}</div>`;
+  return `<div class="acct-line">
+    ${f('al-item', BT_('Item','आइटम'), '#0288D1', `<input class="w-desc" list="stockItemList" placeholder="${BT_('Item name','आइटम का नाम')}" value="${escapeHtml(l.desc)}" oninput="acctLine_(${i},'desc',this.value)" onchange="acctPickItem_(${i},this.value);window.catCellRefresh_&&catCellRefresh_(${i})">`)}
+    ${(window.catCellHtml_ && acctDraft_.kind === 'purchase') ? f('', BT_('Catalogue','कैटलॉग'), '#5D4037', `<span id="catc_${i}" style="display:inline-block;min-width:72px;text-align:center;font-size:12px;padding:8px 0;">${catCellHtml_(l.desc, i)}</span>`) : ''}
+    ${f('', 'HSN', '#7B1FA2', `<input class="w-hsn" placeholder="HSN" value="${escapeHtml(l.hsn)}" inputmode="numeric" oninput="acctLine_(${i},'hsn',this.value)">`)}
+    ${f('', BT_('Qty','मात्रा'), '#2E7D32', `<input class="w-n" type="number" step="any" placeholder="${BT_('Qty','मात्रा')}" value="${l.qty}" oninput="acctLine_(${i},'qty',this.value)">`)}
+    ${f('', BT_('Unit','यूनिट'), '#00897B', unitSelectHtml_('', l.unit || 'pcs', 'width:78px;', `acctLine_(${i},'unit',this.value)`))}
+    ${f('', BT_('Rate','रेट'), '#E65100', `<input class="w-n" type="number" step="any" placeholder="${BT_('Rate','रेट')}" value="${l.rate}" oninput="acctLine_(${i},'rate',this.value)">`)}
+    ${f('', 'Disc %', '#C62828', `<input class="w-s" type="number" step="any" placeholder="Disc%" value="${l.disc}" oninput="acctLine_(${i},'disc',this.value)">`)}
+    ${taxCol ? f('', 'GST %', '#283593', `<select class="w-s" onchange="acctLine_(${i},'gst',this.value)">${GST_RATES.map(r=>`<option value="${r}" ${Number(l.gst) === r ? 'selected' : ''}>${r}%${r === 12 || r === 28 ? ' (old)' : ''}</option>`).join('')}</select>`) : ''}
+    ${acctDraft_.lines.length > 1 ? `<button class="x" onclick="acctDelLine_(${i})" title="Remove">✕</button>` : ''}</div>`;
 }
 function acctLine_(i, k, v){ acctDraft_.lines[i][k] = (k === 'qty' || k === 'rate' || k === 'disc' || k === 'gst') ? (v === '' ? '' : Number(v)) : v; acctCalc_(); }
 function acctAddLine_(){ const f = firm_(), d = acctDraft_; const last = d.lines[d.lines.length - 1] || {}; d.lines.push({ desc:'', hsn:last.hsn || '', qty:1, unit:last.unit || unitDefault_(), rate:'', disc:'', gst:(f.type === 'regular' || d.kind === 'purchase') ? (last.gst === undefined ? 18 : last.gst) : 0 }); acctForm_(); }
@@ -9733,13 +9736,13 @@ let lastPE = '';
       const ex = findI(n);
       if(!hsn) addIssue('Warning', 'Stock item', n, 'HSN code is missing (not on the item and not on its stock group "' + (grp || 'Primary') + '")', 'In Tally set HSN/SAC on the item or its stock group, then export again - or fill it in this app (it can also be completed by importing the same file again)');
       if(!gstKnown) addIssue('Warning', 'Stock item', n, 'GST rate is not stated for this item', 'Set the GST rate on the item or its stock group in Tally');
-      if(ex){ st.dup++; const ch = fillRec(ex, { hsn, gst:gstKnown ? gst : 0, group:grp }); if(ch) fillMap.set(lc(n), ch); return; }
       const ob = q(el, 'OPENINGBALANCE'), qty = num(ob), val = Math.abs(num(q(el, 'OPENINGVALUE'))), rate = num(q(el, 'OPENINGRATE')) || (qty ? val / qty : 0);
+      if(ex){ st.dup++; const ch = fillRec(ex, { hsn, gst:gstKnown ? gst : 0, group:grp, openValue:val }); if(ch) fillMap.set(lc(n), ch); return; }
       const unit = q(el, 'BASEUNITS') || (ob.match(/[A-Za-z][\w.]*$/) || [''])[0] || unitDefault_();
       addGroup(grp);
       const au = q(el, 'ADDITIONALUNITS'), cv = num(q(el, 'CONVERSION')), dn = num(q(el, 'DENOMINATOR')), mr = el.getElementsByTagName('MRPRATE')[0];
       const altConv = (au && lc(au) !== lc(unit) && cv > 0 && dn > 0) ? Math.round(Math.max(cv, dn) / Math.min(cv, dn) * 1000) / 1000 : 0;
-      addItem({ id:uid(), name:n, group:grp, unit, hsn, gst, openQty:qty > 0 ? qty : '', openRate:rate || '', purchaseRate:r2_(rate), markupPct:0, saleRate:0, altUnit:altConv ? au : '', altConv, mrp:mr ? (num(mr.textContent) || '') : '' });
+      addItem({ id:uid(), name:n, group:grp, unit, hsn, gst, openQty:qty > 0 ? qty : '', openRate:rate || '', openValue:val || '', purchaseRate:r2_(rate), markupPct:0, saleRate:0, altUnit:altConv ? au : '', altConv, mrp:mr ? (num(mr.textContent) || '') : '' });
     });
   };
   const ihsn = nm=>{ const it = findI(nm), f0 = fillMap.get(lc(nm)) || {}; return (it && it.hsn) || f0.hsn || ''; };
@@ -10710,7 +10713,7 @@ const ST_CSS_ = `.st-tbl{width:100%;border-collapse:collapse;font-size:13.5px;ba
 .st-tbl tr.gap td{height:9px}
 .st-tbl tr.gap td.sep{border-left:1px solid #8aa}
 .st-tbl .cf{font-weight:700;font-style:italic}`;
-(function(){ const s = document.createElement('style'); s.id = 'stCss'; s.textContent = ST_CSS_; document.head.appendChild(s); })();
+(function(){ const s = document.createElement('style'); s.id = 'stCss'; s.textContent = ST_CSS_ + '@media(min-width:900px){main.wide .st-tbl{font-size:16.5px}main.wide .st-tbl th{font-size:14.5px}main.wide .st-tbl td{padding:4px 8px}main.wide .st-tbl tr.tot td{padding:7px 8px}main.wide .gc-tbl{font-size:15.5px}main.wide .gc-tbl th,main.wide .gc-tbl td{padding:7px 9px}}'; document.head.appendChild(s); })();
 
 function stCells_(x){
   if(!x) return '<td class="n"></td><td class="a"></td><td class="g"></td>';
@@ -11364,8 +11367,8 @@ function catStockMap_(){
 function catIsFinished_(c){ if(!c) return false; const k = c.stockKey || lc_(c.name); if(!k) return false; const r = catStockMap_()[k]; return !!r && r.close <= 0; }
 function catViewOk_(c){ const f = catIsFinished_(c); return catView_ === 'fin' ? f : !f; }
 function catStockHtml_(c){
-  if(!catTrack_() || !c.stockKey || !isOwnerUser_()) return '';
-  const r = catStockMap_()[c.stockKey]; if(!r) return '';
+  if(!catTrack_() || !isOwnerUser_()) return '';
+  const r = catStockMap_()[c.stockKey || lc_(c.name)]; if(!r) return '';
   return `<div class="subtle" style="font-weight:700;color:#1e6b3a;">${BT_('Stock', 'स्टॉक')}: ${Math.round(r.close * 100) / 100} ${h_(r.unit || '')}</div>`;
 }
 function catFinList_(){ return catalog.filter(c=>catIsFinished_(c)); }
@@ -11968,6 +11971,100 @@ tallyPanelHtml_ = function(f){
     <div id="tyTallyBox" style="${tySoft_ === 'tally' ? '' : 'display:none'}">${_tpOld(f).replace('<div id="tyMsg" style="margin-top:12px;"></div>', '')}</div>
     <div id="tySoftBox" style="${tySoft_ === 'tally' ? 'display:none' : ''}">${tySoft_ === 'tally' ? '' : softPanel_()}</div><div id="tyMsg" style="margin-top:12px;"></div>`;
 };
+</script>
+
+<script id="sizeFilterUpgrade">
+/* size filter dropdown (same idea as Take Order) for the Catalog tab size boxes */
+let szTgt_ = null, szBusy_ = false;
+function szBox_(){ let b = document.getElementById('szBox'); if(!b){ b = document.createElement('div'); b.id = 'szBox'; b.className = 'size-suggest-dropdown'; b.style.cssText = 'position:fixed;z-index:100000;margin:0;display:none;box-shadow:0 6px 18px rgba(0,0,0,.2);max-width:92vw;'; document.body.appendChild(b); } return b; }
+function szHide_(){ const b = document.getElementById('szBox'); if(b) b.style.display = 'none'; szTgt_ = null; }
+function szOpen_(el, multi){ szTgt_ = { el, multi }; szFilter_(); }
+function szFilter_(){
+  const t = szTgt_; if(!t || szBusy_) return;
+  const v = t.el.value, parts = v.split(/[,\s]+/), last = (t.multi ? parts[parts.length - 1] : v).trim().toLowerCase(), done = t.multi ? parts.slice(0, -1) : [];
+  const own = String(t.el.dataset.x || '').split(/[,\s]+/).filter(Boolean), base = own.concat(SIZE_PRESETS.filter(x=>!own.includes(x)));
+  const list = base.filter(x=>(!last || x.toLowerCase().includes(last)) && !done.includes(x));
+  const b = szBox_(); if(!list.length){ b.style.display = 'none'; return; }
+  b.innerHTML = list.map(x=>`<div class="size-suggest-item" data-s="${escapeHtml(x)}" onmousedown="event.preventDefault();szPick_(this.dataset.s)">${escapeHtml(x)}</div>`).join('');
+  const r = t.el.getBoundingClientRect(); b.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 260)) + 'px'; b.style.top = (r.bottom + 4) + 'px'; b.style.width = Math.max(r.width, 240) + 'px'; b.style.maxHeight = Math.max(90, window.innerHeight - r.bottom - 20) + 'px'; b.style.display = 'flex';
+}
+function szPick_(s){
+  const t = szTgt_; if(!t) return; const el = t.el;
+  if(t.multi){ const parts = el.value.split(/[,\s]+/).filter(Boolean), l = parts[parts.length - 1]; if(l && !/[,\s]$/.test(el.value) && !SIZE_PRESETS.includes(l) && !parts.slice(0, -1).includes(l) && l !== s) parts.pop(); if(!parts.includes(s)) parts.push(s); el.value = parts.join(', '); }
+  else el.value = s;
+  szBusy_ = true; try{ el.dispatchEvent(new Event('input', { bubbles:true })); }finally{ szBusy_ = false; }
+  szHide_(); try{ el.focus(); }catch(e){}
+}
+document.addEventListener('mousedown', e=>{ const b = document.getElementById('szBox'); if(b && b.style.display !== 'none' && !b.contains(e.target) && !(szTgt_ && szTgt_.el === e.target)) szHide_(); });
+document.addEventListener('scroll', ()=>{ if(szTgt_) szHide_(); }, true);
+</script>
+
+<style id="mobileFormUpgrade">
+.acct-line{background:#f7fbff;border:1px solid #cfe0ef;border-radius:12px;padding:10px;gap:8px;align-items:flex-end}
+.al-f{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 84px}
+.al-f.al-item{flex:2 1 100%}
+.al-f input,.al-f select{width:100%!important;box-sizing:border-box;border:2px solid var(--c,#cfe0ef);border-radius:8px;padding:8px;background:#fff}
+.al-l{align-self:flex-start;background:var(--c,#0288D1);color:#fff;font-size:11px;font-weight:700;padding:2px 9px;border-radius:10px}
+.ov-back{background:#0288D1;color:#fff;border:none;border-radius:16px;padding:6px 13px;font-weight:700;font-size:13px;cursor:pointer;margin-right:8px}
+.ov-back.float{position:fixed;top:10px;left:10px;z-index:100001;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+</style>
+<script id="mobileBackUpgrade">
+/* "Back" button on every opened screen / pop-up on phones */
+(function(){
+  const skip = n=>n.classList.contains('tv') || n.id === 'szBox' || n.id === 'tvNewPop';
+  const isOv = n=>n.nodeType === 1 && !skip(n) && (n.classList.contains('modal-ov') || n.classList.contains('gw-ov') || /Ov$/.test(n.id || ''));
+  function addBack(n){
+    if(window.innerWidth >= 900 || n.dataset.bk) return; n.dataset.bk = '1';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ov-back'; b.textContent = '← Back';
+    b.onclick = e=>{ e.stopPropagation(); n.remove(); };
+    const head = n.querySelector('.voice-head,.gw-box-h');
+    if(head){ head.insertBefore(b, head.firstChild); } else { b.classList.add('float'); n.appendChild(b); }
+  }
+  new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(n=>{ if(isOv(n)) setTimeout(()=>addBack(n), 0); }))).observe(document.body, { childList:true });
+  function backBarFix_(){
+    if(window.innerWidth >= 900) return;
+    const main = document.getElementById('main'); if(!main || !['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub'].includes(currentTab)) return;
+    if(main.querySelector('.back-bar') || !canAccessTab('acctHub')) return;
+    if(main.firstElementChild && /My Accounting/.test(main.firstElementChild.textContent)) return;
+    const bar = document.createElement('div'); bar.className = 'back-bar'; bar.style.cssText = 'padding:8px 10px 0;';
+    bar.innerHTML = '<button class="btn-pill ghost" onclick="gwCtx_=false;gwView=\'menu\';currentTab=\'acctHub\';render()">← Back</button>';
+    main.insertBefore(bar, main.firstChild);
+  }
+  const _r = render; render = function(){ const r = _r.apply(this, arguments); try{ backBarFix_(); }catch(e){} return r; };
+})();
+</script>
+
+<script id="phoneBackUpgrade">
+/* Phone / browser Back button works like the in-app Back: closes pop-ups, goes up one screen, exits only on a second press at home */
+(function(){
+  const mobile = ()=>window.innerWidth < 900;
+  const overlays = ()=>Array.from(document.body.children).filter(n=>n.nodeType === 1 && n.id !== 'szBox' && n.id !== 'tvNewPop' && (n.classList.contains('modal-ov') || n.classList.contains('gw-ov') || n.classList.contains('tv') || /Ov$/.test(n.id || '')));
+  let armed = false, lastBack = 0;
+  function arm(){
+    if(armed || !mobile()) return; armed = true;
+    try{ history.replaceState({ g:0 }, ''); history.pushState({ g:1 }, ''); }catch(e){ armed = false; }
+  }
+  function rearm(){ try{ history.pushState({ g:1 }, ''); }catch(e){} }
+  function toast(msg){
+    let t = document.getElementById('bkToast'); if(!t){ t = document.createElement('div'); t.id = 'bkToast'; t.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#222;color:#fff;padding:9px 16px;border-radius:20px;font-size:14px;z-index:200000;box-shadow:0 2px 10px rgba(0,0,0,.4)'; document.body.appendChild(t); }
+    t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(()=>{ t.style.display = 'none'; }, 1800);
+  }
+  window.addEventListener('popstate', ()=>{
+    if(!armed || !mobile()) return;
+    const ov = overlays();
+    if(ov.length){ ov[ov.length - 1].remove(); rearm(); return; }                       // 1) close the top pop-up
+    const acctTabs = ['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub'];
+    try{
+      if(currentTab === 'acctHub' && typeof gwView !== 'undefined' && gwView !== 'menu'){ gwView = 'menu'; render(); rearm(); return; }
+      if(acctTabs.includes(currentTab) && canAccessTab('acctHub')){ gwCtx_ = false; gwView = 'menu'; currentTab = 'acctHub'; render(); rearm(); return; }   // 2) accounting screen -> Accounting hub
+      const home = canAccessTab('dashboard') ? 'dashboard' : 'book';
+      if(currentStaff && currentTab && currentTab !== home){ currentTab = home; render(); rearm(); return; }                                   // 3) any other screen -> home
+    }catch(e){}
+    if(Date.now() - lastBack < 2000){ armed = false; history.back(); return; }          // 4) second press at home: leave the app
+    lastBack = Date.now(); toast('Press back again to exit / बाहर निकलने के लिए फिर से Back दबाएं'); rearm();
+  });
+  ['pointerdown', 'keydown'].forEach(ev=>document.addEventListener(ev, arm, { once:true, capture:true }));
+})();
 </script>
 </body>
 </html>
