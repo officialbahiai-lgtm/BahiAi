@@ -8633,11 +8633,22 @@ let finView = 'pl', finFrom = '', finTo = '';
 function fyStart_(){ const d = new Date(), y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return y + '-04-01'; }
 function prevDay_(ds){ const d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); }
 function openingStockBase_(){ return r2_(stockItems.reduce((t, i)=>t + (Number(i.openValue) || (Number(i.openQty) || 0) * (Number(i.openRate) || Number(i.purchaseRate) || 0)), 0)); }
-function finOpening_(){      // opening position; capital is the balancing figure, so the books always start balanced
-  const o = acctOpening || {};
-  const cash = Number(o.cash) || 0, bank = Number(o.bank) || 0, fixed = Number(o.fixed) || 0, loans = Number(o.loans) || 0, stock = openingStockBase_();
+function finLmOpen_(){      // opening balances kept per ledger (typed in the ledger form or imported from Tally)
+  const LM = (acctOpening && acctOpening.ledgerMeta) || {}, list = [], kinds = {};
+  Object.keys(LM).forEach(k=>{
+    const o = Number(LM[k].open) || 0; if(!o) return;
+    const g = LM[k].kind === 'plopen' ? 'plopen' : (acctLedgers[k] || DEFAULT_LEDGER_GROUPS_[k]);
+    if(!g || !(g === 'plopen' || BS_GRPS_.includes(g))) return;
+    list.push([LM[k].name || k, g, o]); kinds[g] = 1;
+  });
+  return { list, kinds };
+}
+function finOpening_(){      // opening position; the difference is the balancing figure (Capital, or "Difference in opening balances" when capital ledgers exist), so the books always start balanced
+  const o = acctOpening || {}, lm = finLmOpen_();
+  const cash = lm.kinds.cash ? 0 : Number(o.cash) || 0, bank = lm.kinds.bank ? 0 : Number(o.bank) || 0, fixed = lm.kinds.fixed ? 0 : Number(o.fixed) || 0, loans = (lm.kinds.loan || lm.kinds.liab) ? 0 : Number(o.loans) || 0, stock = openingStockBase_();
   let pdr = 0, pcr = 0; acctParties.forEach(p=>{ const v = Number(p.open) || 0; if(v > 0) pdr += v; else pcr -= v; });
-  return { cash, bank, fixed, loans, stock, pdr, pcr, capital:r2_(cash + bank + fixed + stock + pdr - loans - pcr) };
+  let ldr = 0, lcr = 0; lm.list.forEach(x=>{ if(x[2] > 0) ldr += x[2]; else lcr -= x[2]; });
+  return { cash, bank, fixed, loans, stock, pdr, pcr, lm:lm.list, capName:lm.kinds.capital ? 'Difference in opening balances' : 'Capital', capital:r2_(cash + bank + fixed + stock + pdr + ldr - loans - pcr - lcr) };
 }
 function finEntries_(){
   pnBatch_ = new Set(acctParties.map(p=>String(p.name || '').trim().toLowerCase()));
@@ -8648,7 +8659,9 @@ function finEntriesRaw_(){      // every sale / purchase / voucher turned into p
   const push = (date, name, grp, dr, cr)=>{ dr = r2_(dr); cr = r2_(cr); if(dr || cr) E.push({ date, name, grp, dr, cr }); };
   const START = '0000-00-00';
   push(START, 'Cash', 'cash', O.cash, 0); push(START, 'Bank', 'bank', O.bank, 0); push(START, 'Fixed assets', 'fixed', O.fixed, 0);
-  push(START, 'Opening stock', 'ostock', O.stock, 0); push(START, 'Loans', 'loan', 0, O.loans); push(START, 'Capital', 'capital', 0, O.capital);
+  push(START, 'Opening stock', 'ostock', O.stock, 0); push(START, 'Loans', 'loan', 0, O.loans);
+  O.lm.forEach(x=>push(START, x[0], x[1], x[2] > 0 ? x[2] : 0, x[2] < 0 ? -x[2] : 0));
+  push(START, O.capName, 'capital', 0, O.capital);
   acctParties.forEach(p=>{ const v = Number(p.open) || 0; if(v > 0) push(START, p.name, 'party', v, 0); else if(v < 0) push(START, p.name, 'party', 0, -v); });
   const claimOk = f.type === 'regular';
   acctInvoices.forEach(inv=>{
@@ -8708,7 +8721,7 @@ function finCompute_(from, to){
   pl.net = r2_(pl.gp + t(pl.iinc) - t(pl.iexp));
   // ---- cumulative position up to 'to' (for the Balance Sheet)
   const salesC = sumG(cum, 'sales', 'cr'), purC = sumG(cum, 'purchase', 'dr'), dincC = sumG(cum, 'dinc', 'cr'), dexpC = sumG(cum, 'dexp', 'dr'), iincC = sumG(cum, 'iinc', 'cr'), iexpC = sumG(cum, 'iexp', 'dr'), roundC = sumG(cum, 'round', 'cr');
-  const profitCum = r2_(salesC + dincC + iincC + roundC + stockClose - (O.stock + purC + dexpC + iexpC));
+  const profitCum = r2_(salesC + dincC + iincC + roundC + sumG(cum, 'plopen', 'cr') + stockClose - (O.stock + purC + dexpC + iexpC));
   const capitalAcc = r2_(sumG(cum, 'capital', 'cr')), drawings = r2_(sumG(cum, 'drawings', 'dr'));
   const parties = Object.values(cum).filter(x=>x.grp === 'party').map(x=>({ name:x.name, bal:r2_(x.dr - x.cr) })).filter(x=>Math.abs(x.bal) > 0.004);
   const pmeta = {}; acctParties.forEach(p=>{ pmeta[p.name.trim().toLowerCase()] = p; });
@@ -9622,6 +9635,7 @@ async function tallyImportRun_(file){
   acctInvoices.forEach(x=>{ const k = ik(x.kind, x.no, x.partyName); invKeys.add(k); sigAdd(invSig, k, x.date + '|' + lc(x.partyName)); });
   acctVouchers.forEach(x=>{ const k = x.kind + '|' + x.no + '|' + x.date; vKeys.add(k); sigAdd(vSig, k, r2_(x.kind === 'journal' ? (x.lines || []).reduce((t, l)=>t + (Number(l.dr) || 0), 0) : Number(x.amount) || 0)); });
   const findP = n=>pMap.get(lc(n)), findI = n=>iMap.get(lc(n));
+  const lgOpens = [], delLed = [];
   const addParty = p=>{ parties.push(p); pMap.set(lc(p.name), p); };
   const addItem = i=>{ items.push(i); iMap.set(lc(i.name), i); };
   const addGroup = n=>{ if(n && !/^primary$/i.test(n) && !gSet.has(lc(n))){ gSet.add(lc(n)); groups.push({ id:uid(), name:n }); } };
@@ -9686,7 +9700,8 @@ let lastPE = '';
     desc(L, 'RATEDETAILS.LIST').forEach(r=>{ const h = q(r, 'GSTRATEDUTYHEAD'), v = num(q(r, 'GSTRATE')); if(/^IGST/i.test(h)){ ig = v; any = true; } else if(/^(CGST|SGST)/i.test(h)){ cs += v; any = true; } });
     return ig !== '' && (ig > 0 || cs === 0) ? ig : (any ? cs : '');
   };
-  const resolve = p=>{ let cur = String(p || '').trim(), n = 0; while(cur && n++ < 14){ const up = gMap[lc(cur)]; if(up && !/^primary$/i.test(up)){ cur = up; continue; } return gcode(cur); } return ''; };
+  const RESV_ = new Set(['sundry debtors', 'sundry creditors', 'cash-in-hand', 'cash-in-hand', 'bank accounts', 'bank od a/c', 'bank occ a/c', 'secured loans', 'unsecured loans', 'duties & taxes', 'provisions', 'stock-in-hand', 'deposits (asset)', 'loans & advances (asset)', 'reserves & surplus', 'suspense a/c', 'capital account', 'current assets', 'current liabilities', 'fixed assets', 'investments', 'loans (liability)', 'misc. expenses (asset)', 'purchase accounts', 'sales accounts', 'direct expenses', 'indirect expenses', 'direct incomes', 'indirect incomes', 'expenses (direct)', 'expenses (indirect)', 'income (direct)', 'income (indirect)', 'branch / divisions']);
+  const resolve = p=>{ let cur = String(p || '').trim(), n = 0; resolve.root = ''; while(cur && n++ < 14){ const l = lc(cur); if(RESV_.has(l)){ const c = gcode(cur); if(c){ resolve.root = cur; return c; } } const up = gMap[l]; if(up && !/^primary$/i.test(up)){ cur = up; continue; } resolve.root = cur; return gcode(cur); } return ''; };   // a standard Tally group is recognised at the level where it appears (Sundry Debtors is a party group, not just "Current Assets")
   const sgInfo = nm=>{ let cur = String(nm || '').trim(), n = 0, h = '', g = ''; while(cur && n++ < 14){ const s0 = sgMap[lc(cur)]; if(!s0) break; if(!h && s0.hsn) h = s0.hsn; if(g === '' && s0.gst !== '') g = s0.gst; cur = s0.parent; } return { h, g }; };
   const onMaster = (tag, el)=>{
     const n = nameOf(el);
@@ -9720,11 +9735,18 @@ let lastPE = '';
         if(fromG && stName && tStateCode_(stName) && tStateCode_(stName) !== fromG) addIssue('Warning', 'Ledger', n, 'State "' + stName + '" does not match the GSTIN (' + gstin.slice(0, 2) + ' = ' + GST_STATES[fromG] + ')', 'Check the state and GSTIN of this party');
         if(!stc) addIssue('Warning', 'Ledger', n, 'State is missing' + (stName ? ' (could not understand "' + stName + '")' : ''), 'Fill the State in the party ledger in Tally (needed to decide CGST/SGST or IGST)');
         if(!addr) addIssue('Warning', 'Ledger', n, 'Address is missing', 'Fill the Address in the ledger in Tally (Mailing details)');
-        const ex = findP(n);
-        if(ex){ st.dup++; fillRec(ex, { gstin, state:stc, addr }); return; }
-        addParty({ id:uid(), name:n, gstin, state:stc, addr, open });
-      } else if(g !== 'tax' || !/gst|cess|round/i.test(n)){
-        if(lgOf(n)){ st.dup++; return; } ledgers[lc(n)] = g === 'tax' ? 'liab' : (g || 'iexp');
+        const ex = findP(n), pgrp = /creditor/i.test(resolve.root) ? 'Sundry Creditors' : 'Sundry Debtors';
+        if(ex){ st.dup++; fillRec(ex, { gstin, state:stc, addr, open, group:pgrp }); return; }
+        if(acctLedgers[lc(n)]) delLed.push(lc(n));        // it was saved earlier as a plain ledger (asset / liability) - it is a party
+        addParty({ id:uid(), name:n, gstin, state:stc, addr, open, group:pgrp });
+      } else {
+        const obn = r2_(-num(q(el, 'OPENINGBALANCE')));      // Tally: debit is negative, the app: debit is positive
+        if(!g && /^profit\s*&\s*loss a\/c$/i.test(n)){ if(obn) lgOpens.push([lc(n), { name:n, parent:'', open:obn, kind:'plopen' }]); return; }
+        if(g === 'tax' && /gst|cess|round/i.test(n) && !obn) return;
+        const kind = g === 'tax' ? 'liab' : (g || 'iexp'), known = lgOf(n);
+        if(known){ st.dup++; if(known !== kind && (known === 'asset' || known === 'liab') && acctLedgers[lc(n)]) ledgers[lc(n)] = kind; }
+        else ledgers[lc(n)] = kind;
+        if(obn && ['bank', 'cash', 'fixed', 'asset', 'loan', 'liab', 'capital', 'drawings'].includes(kind)) lgOpens.push([lc(n), { name:n, parent:par, open:obn }]);
       }
     });
     itemRaw.forEach(([n, el])=>{
@@ -9839,7 +9861,7 @@ let lastPE = '';
 
   // ---- 3) confirm and save ----
   if(!st.seen){ let sn = ''; try{ sn = new TextDecoder(enc).decode(head); }catch(e){} return say(tyNoDataHtml_(sn) + (st.err ? '<div class="msg err" style="margin-top:6px;"><b>' + BT_('The records could not be read (broken XML):', 'रिकॉर्ड पढ़े नहीं जा सके (XML टूटा है):') + '</b><br><small>' + errs.map(h_).join('<br>') + '</small></div>' : '') + tyTagsHtml_(sn)); }
-  const nL = Object.keys(ledgers).length, tot = invs.length + vchs.length + parties.length + nL + items.length + groups.length + st.fill;
+  const nL = Object.keys(ledgers).length, tot = invs.length + vchs.length + parties.length + nL + items.length + groups.length + st.fill + lgOpens.length + delLed.length;
   window.tyLastIssues_ = issues; window.tyLastName_ = file.name;
   const errTxt = st.err ? `\n${st.err} ${BT_('damaged records skipped', '\u0916\u0930\u093E\u092C \u0930\u093F\u0915\u0949\u0930\u094D\u0921 \u091B\u094B\u095C\u0947 \u0917\u090F')}` : '';
   if(!tot) return say(tyIssueBtn_(issues) + `<div class="msg info">${BT_('Nothing new found in this file.', '\u0907\u0938 \u092B\u093C\u093E\u0907\u0932 \u092E\u0947\u0902 \u0915\u0941\u091B \u0928\u092F\u093E \u0928\u0939\u0940\u0902 \u092E\u093F\u0932\u093E\u0964')} (${BT_('already present', '\u092A\u0939\u0932\u0947 \u0938\u0947 \u092E\u094C\u091C\u0942\u0926')}: ${st.dup}, ${BT_('skipped', '\u091B\u094B\u095C\u0947')}: ${st.skip}${st.err ? ', ' + BT_('damaged', '\u0916\u0930\u093E\u092C') + ': ' + st.err : ''})</div>`);
@@ -9848,7 +9870,7 @@ let lastPE = '';
   if(!(await tyConfirm_(sum, issues, file.name))) return;
   bar(BT_('Saving\u2026 please wait', '\u0938\u0947\u0935 \u0939\u094B \u0930\u0939\u093E \u0939\u0948\u2026 \u0907\u0902\u0924\u095B\u093E\u0930 \u0915\u0930\u0947\u0902'), 99); await tick();
   const append = (arr, add)=>{ for(let i = 0; i < add.length; i++) arr.push(add[i]); };   // not push(...big): that fails on very large lists
-  append(acctParties, parties); Object.assign(acctLedgers, ledgers); append(stockGroups, groups); append(stockItems, items); append(acctInvoices, invs); append(acctVouchers, vchs);
+  append(acctParties, parties); Object.assign(acctLedgers, ledgers); delLed.forEach(k=>{ delete acctLedgers[k]; }); lgOpens.forEach(x=>lgMetaSet_(x[0], x[1])); append(stockGroups, groups); append(stockItems, items); append(acctInvoices, invs); append(acctVouchers, vchs);
   fills.forEach(fn=>fn());
   if(st.fill){ acctInvoices.forEach(iv=>(iv.lines || []).forEach(l=>{ if(!l.hsn){ const it = stockItems.find(x=>lc(x.name) === lc(l.desc)); if(it && it.hsn) l.hsn = it.hsn; } })); }
   stockSave_(); vchSave_(); finSaveSettings_(); acctSave_();
