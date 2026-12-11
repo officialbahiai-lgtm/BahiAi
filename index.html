@@ -8870,7 +8870,7 @@ function renderAcct(main){
     const cnT = live.filter(i=>i.kind === 'credit_note').reduce((t, i)=>t + i.total, 0), dnT = live.filter(i=>i.kind === 'debit_note').reduce((t, i)=>t + i.total, 0);
     const tot = live.reduce((o, i)=>{ o.t += sg(i) * i.taxable; o.x += sg(i) * (i.cgst + i.sgst + i.igst); o.g += sg(i) * i.total; return o; }, { t:0, x:0, g:0 });
     body = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
-        ${notes ? `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('${cnV ? 'credit_note' : 'debit_note'}')">＋ ${cnV ? BT_('New Credit Note','नया क्रेडिट नोट') : BT_('New Debit Note','नया डेबिट नोट')}</button>` : sales ? `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('sale')">＋ ${BT_('New Sale','नई बिक्री')}</button><button class="btn-pill alt" onclick="acctOpen_('credit_note')">↩ ${BT_('Credit Note','क्रेडिट नोट')}</button>` : `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('purchase')">＋ ${BT_('New Purchase','नई खरीद')}</button><button class="btn-pill alt" onclick="acctOpen_('debit_note')">↩ ${BT_('Debit Note (Purchase Return)','डेबिट नोट (परचेज रिटर्न)')}</button>`}
+        ${notes ? `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('${cnV ? 'credit_note' : 'debit_note'}')">＋ ${cnV ? BT_('New Credit Note','नया क्रेडिट नोट') : BT_('New Debit Note','नया डेबिट नोट')}</button>` : sales ? `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('sale')">＋ ${BT_('New Sale','नई बिक्री')}</button><button class="btn-pill alt" onclick="acctOpen_('credit_note')">↩ ${BT_('Credit Note','क्रेडिट नोट')}</button>` : `<button class="primary" style="width:auto;padding:10px 16px;" onclick="acctOpen_('purchase')">＋ ${BT_('New Purchase','नई खरीद')}</button><button class="btn-pill alt" onclick="acctOpen_('debit_note')">↩ ${BT_('Debit Note (Purchase Return)','डेबिट नोट (परचेज रिटर्न)')}</button><button class="btn-pill alt" onclick="pbiOpen_()">📥 ${BT_('Import Purchase Bills','परचेज बिल इम्पोर्ट')}</button>`}
         ${sales && !notes && isOwnerUser_() ? `<button class="btn-pill ghost" onclick="acctNumSettings_()">⚙ ${BT_('Invoice numbering','इनवॉइस नंबरिंग')}</button>` : ''}<input type="month" value="${acctMonth}" onchange="acctMonth=this.value;render()" style="max-width:170px;">
         <input placeholder="${BT_('Search no. / party','नंबर / पार्टी खोजें')}" value="${escapeHtml(acctQuery)}" data-srch="1" oninput="acctQuery=this.value;srchRender_()" style="flex:1;min-width:140px;">
       </div>
@@ -9588,6 +9588,7 @@ function tallyPanelHtml_(f){
     <div class="subtle" style="margin-top:6px;">${BT_('In Tally: Import → Data, first the Masters file, then the Transactions file.', 'Tally में: Import → Data, पहले Masters फाइल, फिर Transactions फाइल।')}</div></div>
     <div style="margin-top:16px;"><b>📥 ${BT_('Import from Tally', 'Tally से Import')}</b>
     <div class="subtle" style="margin:4px 0;">${BT_('In Tally export Masters or Day Book / Vouchers as XML, then choose that file here. New records are added; existing ones are not changed. Import Masters first.', 'Tally से Masters या Day Book / Vouchers XML में export करें और वह फाइल यहां चुनें। नए रिकॉर्ड जुड़ेंगे; मौजूदा नहीं बदलेंगे। पहले Masters import करें।')}</div>
+    ${b("pbiOpen_()", '🛒 ' + BT_('Import Purchase Bills (choose software: Busy, Marg, Vyapar, Other…)', 'परचेज बिल Import (सॉफ्टवेयर चुनें: Busy, Marg, Vyapar, Other…)'))}
     ${b("document.getElementById('tyFile').click()", '📥 ' + BT_('Choose Tally XML file', 'Tally XML फाइल चुनें'))}
     <input type="file" id="tyFile" accept=".xml,text/xml,application/xml" style="display:none" onchange="tallyImport_(this.files[0]);this.value=''">
     ${b("document.getElementById('tyFile2').click()", '📊 ' + BT_('Import from Excel / CSV / JSON file', 'Excel / CSV / JSON फाइल से Import'))}
@@ -12087,6 +12088,512 @@ document.addEventListener('scroll', ()=>{ if(szTgt_) szHide_(); }, true);
   });
   ['pointerdown', 'keydown'].forEach(ev=>document.addEventListener(ev, arm, { once:true, capture:true }));
 })();
+</script>
+<script>
+/* =====================================================================================
+   PURCHASE BILL IMPORT  (no AI - plain rules)
+   Flow:  1) choose the software the bill file came from (or "Other software")
+          2) choose the Excel / CSV file  ->  columns are matched to this app's fields
+             (for "Other software" the person picks the column for every field by hand)
+          3) check-preview: every bill is re-calculated by the app and compared with the file's
+             own totals; only bills that match are ticked. Nothing is saved before "Import".
+   ===================================================================================== */
+const PBI_FIELDS_ = [
+  { k:'billNo',  g:'b', req:1, en:'Bill / Invoice No.',            hi:'बिल / इनवॉइस नं.' },
+  { k:'date',    g:'b', req:1, en:'Bill date',                      hi:'बिल की तारीख' },
+  { k:'party',   g:'b', req:1, en:'Supplier (party) name',          hi:'सप्लायर (पार्टी) का नाम' },
+  { k:'gstin',   g:'b',        en:'Supplier GSTIN',                hi:'सप्लायर GSTIN' },
+  { k:'state',   g:'b',        en:'Supplier state',                hi:'सप्लायर का राज्य' },
+  { k:'sno',     g:'l',        en:'Sr. No. / S.No. (line no.)',    hi:'क्रम संख्या (S.No.)' },
+  { k:'item',    g:'l', req:1, en:'Item name',                      hi:'आइटम का नाम' },
+  { k:'desc',    g:'l',        en:'Description of goods',          hi:'माल का विवरण (Description of goods)' },
+  { k:'hsn',     g:'l',        en:'HSN code',                      hi:'HSN कोड' },
+  { k:'unit',    g:'l',        en:'Unit (Pcs / Box / Kg ...)',     hi:'यूनिट (Pcs / Box / Kg ...)' },
+  { k:'qty',     g:'l', req:1, en:'Quantity',                       hi:'मात्रा (Quantity)' },
+  { k:'altQty',  g:'l',        en:'Alternate quantity',            hi:'वैकल्पिक मात्रा (Alternate qty)' },
+  { k:'rate',    g:'l',        en:'Rate (price per unit)',         hi:'रेट (प्रति यूनिट)' },
+  { k:'discPct', g:'l',        en:'Discount rate (%)',             hi:'डिस्काउंट रेट (%)' },
+  { k:'discAmt', g:'l',        en:'Discount column (amount)',      hi:'डिस्काउंट कॉलम (रकम)' },
+  { k:'gstPct',  g:'l',        en:'GST rate (%)',                  hi:'GST रेट (%)' },
+  { k:'gstAmt',  g:'l',        en:'GST column (amount)',           hi:'GST कॉलम (रकम)' },
+  { k:'cgst',    g:'l',        en:'CGST amount (if separate)',     hi:'CGST रकम (अलग हो तो)' },
+  { k:'sgst',    g:'l',        en:'SGST amount (if separate)',     hi:'SGST रकम (अलग हो तो)' },
+  { k:'igst',    g:'l',        en:'IGST amount (if separate)',     hi:'IGST रकम (अलग हो तो)' },
+  { k:'taxable', g:'l',        en:'Taxable value',                 hi:'टैक्सेबल वैल्यू' },
+  { k:'total',   g:'l',        en:'Total value',                   hi:'टोटल वैल्यू' }
+];
+/* header names (lower-case letters + digits only) that mean each field - shared by all software */
+const PBI_ALIAS_ = {
+  billNo:['invoiceno','invoicenumber','billno','billnumber','vchbillno','vchno','voucherno','vouchernumber','suppinvoiceno','supplierinvoiceno','supplierinvoicenumber','supplierinvno','suppbillno','invno','partyinvoiceno','partybillno','purchaseno','purchasebillno','billinvoiceno','docno','documentno','refno','referenceno','invoice','bill','invoicenoo','invoiceno1'],
+  date:['date','invoicedate','billdate','vchdate','voucherdate','purchasedate','docdate','invdate','billdt','dateofinvoice','entrydate'],
+  party:['partyname','party','suppliername','supplier','vendorname','vendor','accountname','acname','ledgername','nameofparty','nameofsupplier','tradename','tradelegalname','tradelegalnameofsupplier','partyledger','name','particulars','customername','sellername','creditor'],
+  gstin:['gstin','gstno','gstnumber','partygstin','suppliergstin','gstinuin','gstinofsupplier','gstinno','vendorgstin','partygstno','gstinnumber','gstinuinofsupplier','suppliergstno','gstnoofparty','gstinofparty'],
+  state:['state','statename','placeofsupply','partystate','supplierstate','pos','stateofsupply','vendorstate','supplystate'],
+  sno:['sno','srno','slno','sr','serialno','serialnumber','srnumber','lineno','sn','itemno','srnoo'],
+  item:['itemname','item','product','productname','nameofitem','nameofproduct','goodsname','material','materialname','stockitem','stockitemname','itemdetails','articlename','article','itemnameproduct'],
+  desc:['descriptionofgoods','descriptionofgood','description','goodsdescription','itemdescription','itemdesc','descriptionofgoodsservices','descriptionofgoodsorservices','desc','particular','productdescription'],
+  hsn:['hsn','hsncode','hsnsac','hsnsaccode','sachsn','hsnsacno','hsnno','hsnsacnumber','hsncodes','hsnsc'],
+  unit:['unit','uom','units','unitofmeasure','uqc','unitname','measure','primaryunit','baseunit'],
+  qty:['qty','quantity','billedqty','billedquantity','qtynos','totalqty','purchaseqty','qtypcs','pcs','noofunits','quantityunits'],
+  altQty:['altqty','alternatequantity','alternativequantity','altquantity','altunitqty','alternateunitqty','alternateqty','secondaryqty','secondaryquantity','altunitquantity','alt','altnqty'],
+  rate:['rate','price','priceunit','priceperunit','unitprice','rateperunit','purchaserate','purchaseprice','basicrate','ratebeforetax','rateexcltax','rateexclusive','costprice','cost','mrprate','netrate','itemrate'],
+  discPct:['discpct','discper','discountpercent','discountpercentage','discountrate','discp','discpercent','discrate','discountper','cd','tradediscount','disc1','discountrateper'],
+  discAmt:['discamt','discountamount','discountamt','discamount','discountvalue','discvalue','discountrs','discrs','discountinrs'],
+  discAny:['disc','discount','dis','dscnt'],
+  gstPct:['gstpct','gstrate','gstpercent','gstpercentage','taxpercent','taxrate','taxperc','gstrateper','gstper','gstrateperc','taxpercentage','rateofgst','gstrateofgoods','taxrateper','gsttaxrate','gstp','gst','tax','gstrateinpercent','taxperc'],
+  gstAmt:['gstamount','gstamt','taxamount','taxamt','totalgst','totaltax','gstvalue','taxvalue','totalgstamount','totaltaxamount','gsttaxamount','gstrs','gstamountrs'],
+  cgst:['cgst','cgstamount','cgstamt','cgstvalue','centraltax','centralgst','cgstrs','cgstamountrs'],
+  sgst:['sgst','sgstamount','sgstamt','sgstvalue','statetax','stategst','utgst','sgstutgst','sgstrs','sgstamountrs','sgstutgstamount'],
+  igst:['igst','igstamount','igstamt','igstvalue','integratedtax','integratedgst','igstrs','igstamountrs'],
+  taxable:['taxable','taxablevalue','taxableamount','taxableamt','taxval','assessablevalue','taxablevalu','taxablevaluers','amountbeforetax','amtbeforetax','basicamount','basicamt','basicvalue','taxableval','netamountbeforetax','valuebeforetax','totaltaxablevalue','taxableamountrs','amount','value'],
+  total:['total','totalvalue','totalamount','totalamt','invoicevalue','invoiceamount','invoiceamt','netamount','netamt','itemtotal','grandtotal','linetotal','billamount','billvalue','amountincltax','amountwithtax','totalinclgst','netvalue','totalwithtax','itemamount']
+};
+/* One entry per software. "alias" puts that software's own header names FIRST (they win over the shared list).
+   Whatever the software is, the person sees the matched columns before anything is imported and can change them. */
+const PBI_PROFILES_ = [
+  { id:'busy', name:'Busy', ico:'📘', note:'Busy - Purchase Register / Item-wise Purchase (Excel)',
+    alias:{ billNo:['vchbillno','vchno','billno'], party:['partyname','particulars','account','nameofparty'], item:['itemdetails','itemname','item'], qty:['qty','quantity'], rate:['price','rate'], taxable:['taxablevalue','amount','basicamount'], gstPct:['taxrate','gstrate','gstper'], total:['netamount','totalamount','total'] } },
+  { id:'marg', name:'Marg ERP', ico:'📗', note:'Marg ERP 9+ - Purchase Register / Bill-wise Item Detail (Excel / CSV)',
+    alias:{ billNo:['billno','vchno','invno'], party:['partyname','party','accountname'], item:['itemname','item','product'], qty:['qty','quantity'], rate:['rate','purrate','prate'], discPct:['disc','discper','discpct'], gstPct:['gstper','gstrate','gst'], taxable:['taxableamt','taxableamount','taxableval','amount'], total:['netamt','netamount','total'], hsn:['hsncode','hsn','hsnsac'] } },
+  { id:'tally', name:'Tally (Prime / ERP 9)', ico:'📙', note:'Tally - Purchase Register Excel. The "Particulars" column holding party name AND items below it is understood.', hier:1,
+    alias:{ billNo:['suppinvoiceno','supplierinvoiceno','vouchernumber','voucherno','vchno','referenceno'], party:['particulars'], item:['particulars','stockitem','stockitemname'], qty:['quantity','qty','billedquantity'], rate:['rate','effectiverate'], taxable:['value','taxablevalue','amount','grossvalue'], gstin:['gstinuin','gstin','partygstin'] } },
+  { id:'vyapar', name:'Vyapar', ico:'📕', note:'Vyapar - Purchase Report / Item Details (Excel)',
+    alias:{ billNo:['invoiceno','invoicenumber','refno'], party:['partyname'], item:['itemname'], hsn:['hsnsac','hsn'], qty:['quantity','qty'], unit:['unit'], rate:['priceunit','priceperunit','rate'], discAmt:['discount','discountamount'], discPct:['discountpercent'], gstPct:['taxpercent','taxrate'], gstAmt:['taxamount','taxamt'], taxable:['taxableamount','taxablevalue'], total:['totalamount','total','amount'] } },
+  { id:'mybillbook', name:'myBillBook', ico:'📒', note:'myBillBook - Purchase / Item-wise report (Excel)',
+    alias:{ billNo:['invoicenumber','invoiceno','billnumber'], date:['invoicedate','billdate','date'], party:['partyname','suppliername'], item:['itemname'], hsn:['hsnsac','hsn'], qty:['quantity','qty'], rate:['rate','priceunit'], discAmt:['discount','discountamount'], gstPct:['gstrate','gst','taxrate'], taxable:['taxablevalue','taxableamount'], total:['totalamount','total','itemtotal'] } },
+  { id:'zoho', name:'Zoho Books', ico:'📘', note:'Zoho Books - Bills / Bill Items export (CSV / Excel)',
+    alias:{ billNo:['billnumber','billno'], date:['billdate','date'], party:['vendorname'], gstin:['gstidentificationnumbergstin','gstin','vendorgstin'], item:['itemname','item'], desc:['itemdesc','description'], hsn:['hsnsac','hsn'], qty:['quantity'], unit:['usageunit','itemunit','unit'], rate:['rate','itemprice'], discPct:['discount','discountpercent'], gstPct:['itemtaxpercentage','taxpercentage','taxrate'], gstAmt:['itemtaxamount','taxamount'], taxable:['itemtotalbeforetax','itemtaxableamount'], total:['itemtotal','total'], state:['placeofsupply'] } },
+  { id:'gen', name:'Standard purchase sheet', ico:'📄', note:'Any plain sheet with headers like Bill No, Date, Party, Item, HSN, Qty, Rate, GST % ...', alias:{} },
+  { id:'other', name:'Other software', ico:'🧩', note:'Software not in this list - you choose the column for every field yourself', other:1, alias:{} }
+];
+const pbiNorm_ = s=>String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const pbiStr_ = v=>String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+const pbiLetter_ = i=>{ let s = '', n = i + 1; while(n > 0){ const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+function pbiNum_(v){
+  if(typeof v === 'number') return isFinite(v) ? v : NaN;
+  let s = String(v == null ? '' : v).trim(); if(!s) return NaN;
+  let neg = false; if(/^\(.*\)$/.test(s)){ neg = true; s = s.slice(1, -1); }
+  s = s.replace(/₹|,|\s|inr|rs\.?/gi, '').replace(/%$/, '').replace(/(dr|cr)\.?$/i, '');
+  if(s === '' || s === '-') return NaN;
+  const n = Number(s); return isNaN(n) ? NaN : (neg ? -n : n);
+}
+function pbiDate_(v){
+  const iso = (y, m, d)=>{ y = +y; m = +m; d = +d; if(y < 100) y += 2000; if(y < 1990 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return ''; const dt = new Date(Date.UTC(y, m - 1, d)); if(dt.getUTCMonth() !== m - 1) return ''; const p = n=>String(n).padStart(2, '0'); return y + '-' + p(m) + '-' + p(d); };
+  if(v == null || v === '') return '';
+  if(v instanceof Date) return isNaN(v) ? '' : iso(v.getFullYear(), v.getMonth() + 1, v.getDate());
+  if(typeof v === 'number'){ if(v > 20000 && v < 80000 && window.XLSX && XLSX.SSF){ const p = XLSX.SSF.parse_date_code(v); return p ? iso(p.y, p.m, p.d) : ''; } return ''; }
+  const s = String(v).trim(); let m;
+  if((m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) return iso(m[1], m[2], m[3]);
+  if((m = s.match(/^(\d{1,2})[-\/.\s](\d{1,2})[-\/.\s](\d{2,4})/))){ let d = +m[1], mo = +m[2]; if(mo > 12 && d <= 12){ const t = d; d = mo; mo = t; } return iso(m[3], mo, d); }
+  if((m = s.match(/^(\d{1,2})[-\/.\s]*([A-Za-z]{3,9})[-\/.\s,]*(\d{2,4})/))){ const mi = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[2].slice(0, 3).toLowerCase()); return mi < 0 ? '' : iso(m[3], mi + 1, m[1]); }
+  if(/^\d{5}(\.\d+)?$/.test(s)) return pbiDate_(Number(s));
+  return '';
+}
+function pbiStateCode_(v){
+  const s = pbiStr_(v); if(!s) return '';
+  let m = s.match(/^(\d{1,2})\b/); if(m){ const c = m[1].padStart(2, '0'); if(GST_STATES[c]) return c; }
+  const n = x=>String(x).toLowerCase().replace(/&/g, 'and').replace(/[^a-z]/g, '');
+  const k = n(s.replace(/^\d+\s*[-–]?\s*/, ''));
+  if(!k) return '';
+  const al = { orissa:'21', pondicherry:'34', uttaranchal:'05', delhi:'07', newdelhi:'07', delhinct:'07', nctofdelhi:'07', jammuandkashmir:'01', jk:'01', telangana:'36', andhrapradesh:'37', damananddiu:'26', dadraandnagarhaveli:'26', dadraandnagarhavelianddamananddiu:'26', andamanandnicobar:'35', andamanandnicobarislands:'35' };
+  if(al[k]) return al[k];
+  const hit = Object.keys(GST_STATES).find(c=>n(GST_STATES[c]) === k);
+  return hit || '';
+}
+function pbiUnit_(v){
+  const s = pbiNorm_(v); if(!s) return '';
+  const syn = { nos:'pcs', no:'pcs', numbers:'pcs', number:'pcs', pc:'pcs', pcs:'pcs', piece:'pcs', pieces:'pcs', unit:'pcs', units:'pcs', kgs:'kg', kg:'kg', kilogram:'kg', kilograms:'kg', mtr:'meter', mtrs:'meter', meter:'meter', metre:'meter', meters:'meter', m:'meter', ltr:'litre', ltrs:'litre', litre:'litre', liter:'litre', litres:'litre', bx:'box', box:'box', boxes:'box', pkt:'packet', pack:'packet', packet:'packet', packets:'packet', pkts:'packet', doz:'dozen', dzn:'dozen', dozen:'dozen', prs:'pair', pr:'pair', pair:'pair', pairs:'pair', ctn:'carton', carton:'carton', cartons:'carton', bdl:'bundle', bundle:'bundle', bundles:'bundle', bag:'bag', bags:'bag', rol:'roll', roll:'roll', rolls:'roll', btl:'bottle', bottle:'bottle', bottles:'bottle', set:'set', sets:'set' };
+  if(syn[s]) return syn[s];
+  const custom = UNIT_KEYS.find(k=>pbiNorm_(k) === s || pbiNorm_(UNIT_EN[k]) === s);
+  return custom || '';
+}
+const PBI_SLABS_ = [0, 0.25, 1, 1.5, 3, 5, 12, 18, 28, 40];
+function pbiSnap_(p){ if(isNaN(p)) return NaN; let best = null; PBI_SLABS_.forEach(s=>{ const d = Math.abs(s - p); if(best === null || d < best.d) best = { s, d }; }); return best.d <= 0.35 ? best.s : NaN; }
+
+let PBI_ = null;
+function pbiOpen_(){
+  if(!firm_().ok) return alert(BT_('First set your GST details (Sale / Purchase page).', 'पहले GST जानकारी भरें (Sale / Purchase पेज)।'));
+  PBI_ = { step:1, prof:null, file:'', sheets:null, sheet:'', hdr:1, rows:[], headers:[], map:{}, opt:{ defGst:'', altUnit:'box', stateDef:'' }, bills:[], sel:{}, note:'', busy:false };
+  const ex = document.getElementById('pbiOv'); if(ex) ex.remove();
+  const ov = document.createElement('div'); ov.id = 'pbiOv'; ov.className = 'modal-ov'; ov.style.zIndex = 9400;
+  ov.innerHTML = '<div class="modal-sheet" style="max-width:1000px;max-height:94vh;"><div class="voice-head"><b>📥 ' + BT_('Purchase Bill Import', 'परचेज बिल इम्पोर्ट') + '</b><button class="voice-x" onclick="pbiClose_()">✕</button></div><div id="pbiBody"></div></div>';
+  document.body.appendChild(ov);
+  pbiRender_();
+}
+function pbiClose_(){ const ov = document.getElementById('pbiOv'); if(ov) ov.remove(); PBI_ = null; }
+function pbiProf_(){ return PBI_ && PBI_.prof ? PBI_PROFILES_.find(p=>p.id === PBI_.prof) : null; }
+function pbiPickProf_(id){ PBI_.prof = id; pbiRender_(); }
+function pbiRender_(){
+  const el = document.getElementById('pbiBody'); if(!el || !PBI_) return;
+  const sh = el.parentElement, top = sh ? sh.scrollTop : 0;
+  if(PBI_.step === 1) el.innerHTML = pbiStep1_();
+  else if(PBI_.step === 2) el.innerHTML = pbiStep2_();
+  else el.innerHTML = pbiStep3_();
+  if(sh) sh.scrollTop = top;
+}
+function pbiStep1_(){
+  const P = PBI_, cur = pbiProf_();
+  return `<div class="subtle" style="margin-bottom:8px;">${BT_('1. Choose the software this purchase bill file was exported from. The column layout is then set up for that software.', '1. जिस सॉफ्टवेयर से परचेज बिल की फाइल निकाली है उसका नाम चुनें। उसी के हिसाब से कॉलम सेट होंगे।')}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;">
+    ${PBI_PROFILES_.map(p=>`<button class="btn-pill ${P.prof === p.id ? '' : 'ghost'}" style="text-align:left;white-space:normal;padding:10px 12px;border-radius:12px;" onclick="pbiPickProf_('${p.id}')"><b>${p.ico} ${escapeHtml(p.name)}</b><br><small style="opacity:.8;">${escapeHtml(p.note)}</small></button>`).join('')}</div>
+    ${cur ? `<div style="margin-top:14px;padding:10px;border:1px solid #d7e3ee;border-radius:10px;"><b>${escapeHtml(cur.name)}</b>
+      <div class="subtle" style="margin:4px 0 8px;">${cur.other ? BT_('Choose the Excel / CSV file. On the next screen you pick the column for every field, from the first column onwards.', 'Excel / CSV फाइल चुनें। अगली स्क्रीन पर आप पहले कॉलम से हर फील्ड के लिए कॉलम चुनेंगे।') : BT_('Choose the Excel / CSV file. Columns are matched automatically and shown to you before importing.', 'Excel / CSV फाइल चुनें। कॉलम अपने आप मिलेंगे और इम्पोर्ट से पहले आपको दिखेंगे।')}</div>
+      <button class="primary" style="width:auto;padding:10px 16px;" onclick="document.getElementById('pbiFile').click()">📂 ${BT_('Choose file (.xlsx / .xls / .csv)', 'फाइल चुनें (.xlsx / .xls / .csv)')}</button>
+      <input type="file" id="pbiFile" accept=".xlsx,.xls,.csv,.tsv,.txt" style="display:none" onchange="pbiLoad_(this.files[0]);this.value=''"></div>` : ''}
+    <div id="pbiMsg" style="margin-top:10px;">${P.note ? `<div class="msg err">${P.note}</div>` : ''}</div>`;
+}
+async function pbiLoad_(file){
+  if(!file) return;
+  if(!window.XLSX){ PBI_.note = BT_('Excel reader is not loaded yet (needs internet once). Please try again.', 'Excel रीडर लोड नहीं हुआ (एक बार इंटरनेट चाहिए)। फिर कोशिश करें।'); return pbiRender_(); }
+  PBI_.note = ''; const msg = document.getElementById('pbiMsg'); if(msg) msg.innerHTML = '<div class="msg info">' + BT_('Reading file…', 'फाइल पढ़ रहे हैं…') + '</div>';
+  try{
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, /\.(csv|tsv|txt)$/i.test(file.name) ? { type:'array', raw:true } : { type:'array' });
+    const sheets = {}; let best = null;
+    wb.SheetNames.forEach(n=>{
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header:1, raw:true, defval:'', blankrows:false });
+      if(!rows.length) return;
+      const h = pbiFindHeader_(rows, pbiProf_()); sheets[n] = { rows, hdr:h.row, score:h.score };
+      if(!best || h.score > best.score) best = { n, score:h.score };
+    });
+    if(!best){ PBI_.note = BT_('No data found in this file.', 'इस फाइल में डेटा नहीं मिला।'); return pbiRender_(); }
+    PBI_.file = file.name; PBI_.sheets = sheets; pbiUseSheet_(best.n); PBI_.step = 2; pbiRender_();
+  }catch(e){ console.error(e); PBI_.note = BT_('Could not read this file: ', 'यह फाइल नहीं पढ़ी जा सकी: ') + escapeHtml(String((e && e.message) || e)); pbiRender_(); }
+}
+function pbiFindHeader_(rows, prof){
+  const all = new Set(); Object.keys(PBI_ALIAS_).forEach(k=>PBI_ALIAS_[k].forEach(a=>all.add(a)));
+  if(prof) Object.keys(prof.alias || {}).forEach(k=>prof.alias[k].forEach(a=>all.add(a)));
+  let best = { row:0, score:0 };
+  rows.slice(0, 40).forEach((r, i)=>{ let sc = 0; r.forEach(c=>{ if(c !== '' && typeof c !== 'number' && all.has(pbiNorm_(c))) sc++; }); if(sc > best.score) best = { row:i, score:sc }; });
+  if(best.score < 2) best = { row:-1, score:best.score };     // no recognisable heading row: treat the file as having none
+  return best;
+}
+function pbiUseSheet_(name){
+  const P = PBI_, sh = P.sheets[name]; P.sheet = name; P.rows = sh.rows; P.hdr = sh.hdr + 1;
+  pbiHeaders_();
+  const remembered = pbiRecall_();
+  P.mapSrc = remembered ? 'saved' : 'auto';
+  P.map = remembered || pbiAutoMap_(P.headers, pbiProf_());
+  pbiFixAmbiguous_();
+}
+function pbiHeaders_(){
+  const P = PBI_, r = P.rows[P.hdr - 1] || [], n = Math.max(r.length, ...P.rows.slice(P.hdr, P.hdr + 200).map(x=>x.length), 1);
+  P.headers = []; for(let i = 0; i < n; i++) P.headers.push(pbiStr_(r[i]));
+}
+function pbiSig_(){ const P = PBI_; return P.prof + '|' + P.headers.map(pbiNorm_).join(','); }
+function pbiRecall_(){ try{ const all = JSON.parse(localStorage.getItem('ssa_pbiMaps') || '{}'); const m = all[pbiSig_()]; return m && typeof m === 'object' ? m : null; }catch(e){ return null; } }
+function pbiRemember_(){ try{ const all = JSON.parse(localStorage.getItem('ssa_pbiMaps') || '{}'); all[pbiSig_()] = PBI_.map; const keys = Object.keys(all); if(keys.length > 40) delete all[keys[0]]; localStorage.setItem('ssa_pbiMaps', JSON.stringify(all)); }catch(e){} }
+function pbiAutoMap_(headers, prof){
+  const norms = headers.map(pbiNorm_), cands = [], map = {}, used = new Set();
+  Object.keys(PBI_ALIAS_).forEach(k=>{
+    const pa = (prof && prof.alias && prof.alias[k]) || [], ga = PBI_ALIAS_[k];
+    norms.forEach((h, i)=>{
+      if(!h) return; let sc = 0;
+      if(pa.includes(h)) sc = 6 - pa.indexOf(h) * 0.01;
+      else if(ga.includes(h)) sc = 4 - ga.indexOf(h) * 0.001;
+      else if(h.length >= 6 && ga.some(a=>a.length >= 6 && h.includes(a))) sc = 1.5;
+      if(sc) cands.push({ k, i, sc });
+    });
+  });
+  cands.sort((a, b)=>b.sc - a.sc);
+  const hier = !!(prof && prof.hier);
+  cands.forEach(c=>{
+    if(map[c.k] !== undefined) return;
+    if(hier && (c.k === 'party' || c.k === 'item')){ map[c.k] = c.i; return; }     // Tally: the same "Particulars" column holds party and items
+    if(used.has(c.i)) return;
+    map[c.k] = c.i; used.add(c.i);
+  });
+  if(hier && map.party !== undefined && map.item === undefined) map.item = map.party;
+  if(prof && prof.other){ /* suggestions only - the person confirms every field */ }
+  return map;
+}
+function pbiData_(){ return PBI_.rows.slice(PBI_.hdr); }
+function pbiColVals_(i){ const out = []; for(const r of pbiData_()){ const v = r[i]; if(v !== '' && v != null) out.push(v); if(out.length >= 400) break; } return out; }
+function pbiFixAmbiguous_(){        // a bare "Discount" or "GST" column: decide from the numbers whether it is % or an amount
+  const P = PBI_, m = P.map, D = pbiData_();
+  const g = (r, k)=>m[k] === undefined || m[k] === '' ? NaN : pbiNum_(r[m[k]]);
+  if(m.discAny !== undefined){
+    const i = m.discAny; delete m.discAny;
+    if(m.discPct === undefined && m.discAmt === undefined){
+      let pct = 0, amt = 0;
+      D.slice(0, 200).forEach(r=>{ const d = pbiNum_(r[i]), q = g(r, 'qty'), rt = g(r, 'rate'), tv = g(r, 'taxable'); if(isNaN(d) || d === 0 || isNaN(q) || isNaN(rt) || isNaN(tv)) return; const gross = q * rt; if(Math.abs(gross - d - tv) < 1) amt++; else if(Math.abs(gross * (1 - d / 100) - tv) < 1) pct++; });
+      const vals = pbiColVals_(i).map(pbiNum_).filter(x=>!isNaN(x));
+      if(amt > pct) m.discAmt = i; else if(pct > amt) m.discPct = i; else if(vals.some(x=>x > 100)) m.discAmt = i; else m.discPct = i;
+    }
+  }
+  if(m.gstPct !== undefined && m.gstAmt === undefined){      // a "GST" column full of big numbers is an amount, not a %
+    const vals = pbiColVals_(m.gstPct).map(pbiNum_).filter(x=>!isNaN(x));
+    if(vals.length && vals.some(x=>x > 40)){ m.gstAmt = m.gstPct; delete m.gstPct; }
+  }
+}
+function pbiSetMap_(k, v){ if(v === '') delete PBI_.map[k]; else PBI_.map[k] = Number(v); PBI_.mapSrc = 'manual'; pbiRender_(); }
+function pbiSetHdr_(v){ const n = Math.max(0, Math.min(PBI_.rows.length, parseInt(v, 10) || 0)); PBI_.hdr = n; pbiHeaders_(); if(!n){ PBI_.headers = PBI_.headers.map(()=>''); } PBI_.map = pbiAutoMap_(PBI_.headers, pbiProf_()); pbiFixAmbiguous_(); PBI_.mapSrc = 'auto'; pbiRender_(); }
+function pbiSetSheet_(n){ pbiUseSheet_(n); pbiRender_(); }
+function pbiSetOpt_(k, v){ PBI_.opt[k] = v; }
+function pbiBack_(){ PBI_.step = Math.max(1, PBI_.step - 1); if(PBI_.step === 1){ PBI_.sheets = null; } pbiRender_(); }
+function pbiMissing_(){
+  const m = PBI_.map, miss = [], has = k=>m[k] !== undefined && m[k] !== '';
+  ['billNo', 'date', 'party'].forEach(k=>{ if(!has(k)) miss.push(PBI_FIELDS_.find(f=>f.k === k)); });
+  if(!has('item') && !has('desc')) miss.push(PBI_FIELDS_.find(f=>f.k === 'item'));
+  if(!has('qty') && !has('altQty')) miss.push(PBI_FIELDS_.find(f=>f.k === 'qty'));
+  if(!has('rate') && !has('taxable') && !has('total')) miss.push({ en:'Rate or Taxable value or Total value', hi:'रेट या टैक्सेबल वैल्यू या टोटल वैल्यू' });
+  return miss;
+}
+function pbiStep2_(){
+  const P = PBI_, prof = pbiProf_(), miss = pbiMissing_(), sheetNames = Object.keys(P.sheets);
+  const colOpts = sel=>'<option value="">' + BT_('— not in file —', '— फाइल में नहीं —') + '</option>' + P.headers.map((h, i)=>`<option value="${i}" ${sel === i ? 'selected' : ''}>${pbiLetter_(i)} · ${escapeHtml(h || BT_('(no heading)', '(हेडिंग नहीं)'))}</option>`).join('');
+  const sample = k=>{ const i = P.map[k]; if(i === undefined || i === '') return ''; const v = pbiColVals_(i).slice(0, 3).map(x=>escapeHtml(pbiStr_(x)).slice(0, 24)); return v.join(' · '); };
+  const rowHtml = f=>{
+    const i = P.map[f.k], ok = i !== undefined && i !== '';
+    return `<tr><td style="white-space:nowrap;">${f.req ? '<b style="color:#c0392b">*</b> ' : ''}${BT_(f.en, f.hi)}</td><td><select onchange="pbiSetMap_('${f.k}',this.value)" style="min-width:170px;max-width:260px;${f.req && !ok ? 'border-color:#c0392b;' : ok ? 'border-color:#1a7f37;' : ''}">${colOpts(ok ? i : undefined)}</select></td><td class="subtle" style="font-size:12px;">${sample(f.k)}</td></tr>`;
+  };
+  const sec = (g, title)=>`<tr><td colspan="3" style="background:#eef4fa;font-weight:700;padding:6px 8px;">${title}</td></tr>` + PBI_FIELDS_.filter(f=>f.g === g).map(rowHtml).join('');
+  const found = PBI_FIELDS_.filter(f=>P.map[f.k] !== undefined && P.map[f.k] !== '').length;
+  const srcTxt = P.mapSrc === 'saved' ? BT_('Using the column match you saved earlier for this file layout.', 'इस फाइल लेआउट के लिए पहले सेव किया हुआ कॉलम मिलान इस्तेमाल हो रहा है।') : prof.other ? BT_('Suggested from the headings. Please check each field and choose the right column.', 'हेडिंग से सुझाव दिए हैं। हर फील्ड जांचें और सही कॉलम चुनें।') : BT_('Matched automatically for ', 'अपने आप मिलाए गए – ') + escapeHtml(prof.name) + ' (' + found + ' ' + BT_('fields', 'फील्ड') + ').';
+  return `<div class="subtle">${BT_('2. Match columns', '2. कॉलम मिलाएं')} · <b>${escapeHtml(prof.name)}</b> · ${escapeHtml(P.file)}</div>
+    <div class="msg ${miss.length ? 'err' : 'info'}" style="margin:8px 0;">${miss.length ? BT_('Still needed: ', 'अभी ये चाहिए: ') + miss.map(f=>BT_(f.en, f.hi)).join(', ') : '✔ ' + srcTxt}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+      ${sheetNames.length > 1 ? `<label>${BT_('Sheet', 'शीट')} <select onchange="pbiSetSheet_(this.value)">${sheetNames.map(n=>`<option ${n === P.sheet ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select></label>` : ''}
+      <label>${BT_('Heading row no.', 'हेडिंग वाली लाइन नं.')} <input type="number" min="0" value="${P.hdr}" style="width:70px;" onchange="pbiSetHdr_(this.value)"></label><span class="subtle" style="font-size:12px;">${BT_('(0 = file has no heading row; columns are then shown as A, B, C…)', '(0 = फाइल में हेडिंग नहीं; तब कॉलम A, B, C… दिखेंगे)')}</span></div>
+    <details ${prof.other || miss.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:700;">${BT_('Column for each field', 'हर फील्ड का कॉलम')}</summary>
+      <div style="overflow-x:auto;"><table class="acct-tbl" style="margin-top:6px;"><thead><tr><th>${BT_('Field', 'फील्ड')}</th><th>${BT_('Column in your file', 'आपकी फाइल का कॉलम')}</th><th>${BT_('Sample values', 'नमूना')}</th></tr></thead><tbody>
+      ${sec('b', BT_('Bill details (once per bill)', 'बिल की जानकारी (हर बिल में एक बार)'))}${sec('l', BT_('Item lines', 'आइटम लाइनें'))}</tbody></table></div></details>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:10px;">
+      <label>${BT_('If the file has no GST rate / amount, use GST %', 'फाइल में GST रेट / रकम न हो तो GST %')}<select onchange="pbiSetOpt_('defGst',this.value)"><option value="">${BT_('— do not import such lines —', '— ऐसी लाइनें इम्पोर्ट न करें —')}</option>${[0, 5, 12, 18, 28, 40].map(x=>`<option value="${x}" ${String(P.opt.defGst) === String(x) ? 'selected' : ''}>${x}%</option>`).join('')}</select></label>
+      ${P.map.altQty !== undefined && P.map.altQty !== '' ? `<label>${BT_('Alternate quantity is in', 'वैकल्पिक मात्रा किसमें है')}<select onchange="pbiSetOpt_('altUnit',this.value)">${UNIT_KEYS.map(k=>`<option value="${k}" ${P.opt.altUnit === k ? 'selected' : ''}>${escapeHtml(UNIT_EN[k] || k)}</option>`).join('')}</select></label>` : ''}
+      <label>${BT_('If supplier state is not in file', 'फाइल में सप्लायर का राज्य न हो तो')}<select onchange="pbiSetOpt_('stateDef',this.value)"><option value="">${BT_('— same as my state (CGST + SGST) —', '— मेरा ही राज्य (CGST + SGST) —')}</option>${Object.keys(GST_STATES).map(c=>`<option value="${c}" ${P.opt.stateDef === c ? 'selected' : ''}>${c} - ${GST_STATES[c]}</option>`).join('')}</select></label></div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;"><button class="btn-pill ghost" onclick="pbiBack_()">← ${BT_('Back', 'पीछे')}</button><button class="primary" style="width:auto;padding:10px 18px;${miss.length ? 'opacity:.5;' : ''}" ${miss.length ? 'disabled' : ''} onclick="pbiPreview_()">${BT_('Check & preview →', 'जांचें और प्रीव्यू →')}</button></div>
+    <div id="pbiMsg" style="margin-top:8px;"></div>`;
+}
+
+/* ---------- build bills from the rows ---------- */
+function pbiBuild_(){
+  const P = PBI_, m = P.map, f = firm_(), prof = pbiProf_();
+  const has = k=>m[k] !== undefined && m[k] !== '';
+  const cell = (r, k)=>has(k) ? r[m[k]] : '';
+  const hier = has('party') && has('item') && m.party === m.item;
+  const itemByName = new Map(); stockItems.forEach(i=>itemByName.set(lc_(i.name), i));
+  const draftItems = new Map(); P.drafts = draftItems;
+  const partyByName = new Map(), partyByGstin = new Map(); acctParties.forEach(p=>{ partyByName.set(lc_(p.name), p); if(p.gstin) partyByGstin.set(String(p.gstin).toUpperCase(), p); });
+  const gpScale = (()=>{ if(!has('gstPct')) return 1; const v = pbiColVals_(m.gstPct).map(pbiNum_).filter(x=>!isNaN(x)); const set = [0, 0.0025, 0.01, 0.015, 0.03, 0.05, 0.12, 0.18, 0.28, 0.4]; return v.length && v.some(x=>x > 0) && v.every(x=>set.some(s=>Math.abs(s - x) < 1e-9)) ? 100 : 1; })();
+  const taxMapped = ['gstAmt', 'cgst', 'sgst', 'igst'].some(has);
+  const bills = [], byKey = new Map(); let cur = null, ignored = 0, lastNo = '', lastParty = '';
+  const startBill = (no, party, row)=>{
+    const key = lc_(no) + '|' + lc_(party);
+    let b = byKey.get(key);
+    if(!b){ b = { no, party, date:'', gstin:'', state:'', lines:[], errs:[], warns:[], rowNos:[], key }; byKey.set(key, b); bills.push(b); }
+    return b;
+  };
+  const absorb = (b, r)=>{
+    if(!b.date){ const d = pbiDate_(cell(r, 'date')); if(d) b.date = d; }
+    if(!b.gstin){ const g = pbiStr_(cell(r, 'gstin')).toUpperCase().replace(/\s/g, ''); if(g) b.gstin = g; }
+    if(!b.state){ const s = pbiStr_(cell(r, 'state')); if(s) b.state = s; }
+  };
+  const data = pbiData_();
+  data.forEach((r, ri)=>{
+    const rowNo = P.hdr + ri + 1;
+    if(!r.some(c=>c !== '' && c != null)) return;
+    const txt = [cell(r, 'billNo'), cell(r, 'party'), cell(r, 'item')].map(pbiStr_).join(' ');
+    if(/^\s*(grand\s*total|sub\s*total|total)\b/i.test(pbiStr_(cell(r, 'party')) || pbiStr_(cell(r, 'item')) || pbiStr_(cell(r, 'billNo')) || '') ) return;
+    if(hier){
+      const isHead = pbiDate_(cell(r, 'date')) !== '';
+      if(isHead){ const party = pbiStr_(cell(r, 'party')); cur = startBill(pbiStr_(cell(r, 'billNo')), party, r); absorb(cur, r); return; }
+      if(!cur) return;
+      if(!pbiStr_(cell(r, 'item'))){ ignored++; return; }
+      if(!pbiStr_(cell(r, 'billNo'))){}   // bill number stays that of the header row
+    }else{
+      const no = pbiStr_(cell(r, 'billNo')), party = pbiStr_(cell(r, 'party'));
+      const itemTxt = pbiStr_(cell(r, 'item')) || pbiStr_(cell(r, 'desc'));
+      if(no && (!cur || lc_(no) !== lc_(cur.no) || (party && lc_(party) !== lc_(cur.party)))) cur = startBill(no, party || (cur && lc_(no) === lc_(cur.no) ? cur.party : ''), r);
+      else if(!cur){ if(!itemTxt) return; cur = startBill(no, party, r); }
+      else if(!no && party && lc_(party) !== lc_(cur.party)) cur = startBill('', party, r);
+      if(party && !cur.party) cur.party = party;
+      absorb(cur, r);
+      if(!itemTxt){ if(r.some((c, ci)=>typeof c === 'number' && c !== 0 && ci !== m.billNo)) ignored++; return; }
+    }
+    const b = cur;
+    const L = pbiLine_(r, { cell, has, taxMapped, gpScale, itemByName, draftItems, opt:P.opt, rowNo });
+    if(L.errs.length) L.errs.forEach(e=>b.errs.push(BT_('Row ', 'लाइन ') + rowNo + ': ' + e));
+    L.warns.forEach(w=>b.warns.push(BT_('Row ', 'लाइन ') + rowNo + ': ' + w));
+    if(L.line) b.lines.push(L.line);
+  });
+  // ---- per bill checks ----
+  bills.forEach(b=>{
+    if(!b.no) b.errs.push(BT_('Bill number is missing', 'बिल नंबर नहीं है'));
+    if(!b.date) b.errs.push(BT_('Bill date missing or not understood', 'तारीख नहीं है या समझ नहीं आई'));
+    if(!b.party) b.errs.push(BT_('Supplier name is missing', 'सप्लायर का नाम नहीं है'));
+    if(!b.lines.length && !b.errs.length) b.errs.push(BT_('No item lines found', 'कोई आइटम लाइन नहीं मिली'));
+    const gState = /^\d{2}[A-Z0-9]{13}$/.test(b.gstin) && GST_STATES[b.gstin.slice(0, 2)] ? b.gstin.slice(0, 2) : '';
+    if(b.gstin && !gstinValid_(b.gstin)){ b.warns.push(BT_('GSTIN "', 'GSTIN "') + b.gstin + BT_('" is not valid - left blank', '" सही नहीं है - खाली छोड़ा')); b.gstin = ''; }
+    // supplier master: same GSTIN or same name = same supplier
+    let pm = (b.gstin && partyByGstin.get(b.gstin)) || partyByName.get(lc_(b.party));
+    b.partyNew = !pm; if(pm){ if(lc_(pm.name) !== lc_(b.party)) (b.infos = b.infos || []).push(BT_('Supplier matched with existing "', 'मौजूदा सप्लायर से मिलाया – "') + pm.name + '"'); b.partyName = pm.name; if(!b.gstin && pm.gstin) b.gstin = pm.gstin; } else b.partyName = b.party;
+    let sc = pbiStateCode_(b.state); if(!sc && b.state) b.warns.push(BT_('State "', 'राज्य "') + b.state + BT_('" not understood', '" समझ नहीं आया'));
+    if(!sc) sc = gState;
+    if(!sc && pm && pm.state) sc = pm.state;
+    if(!sc){ sc = P.opt.stateDef || f.state; b.stateAssumed = true; }
+    b.stateCode = sc;
+    let no = b.no;
+    if(no && !/^[A-Za-z0-9\/\-]{1,16}$/.test(no)){ const fixed = no.replace(/[^A-Za-z0-9\/\-]+/g, '-').replace(/^-+|-+$/g, '').slice(-16); b.warns.push(BT_('Bill no. "', 'बिल नं. "') + no + BT_('" changed to "', '" बदलकर "') + fixed + BT_('" (app allows A-Z, 0-9, / and - up to 16)', '" किया (ऐप में A-Z, 0-9, / और - अधिकतम 16)')); b.fileNo = no; no = fixed; b.no = no; }
+    if(no && b.date && b.party && !b.errs.length){
+      const dup = acctInvoices.find(x=>x.kind === 'purchase' && x.status !== 'cancelled' && x.no === no && ((x.partyGstin || '') === (b.gstin || '') || lc_(x.partyName) === lc_(b.partyName)));
+      if(dup) b.dup = true;
+    }
+    if(b.errs.length){ b.status = 'err'; return; }
+    if(b.dup){ b.status = 'dup'; return; }
+    const d = { id:uid(), kind:'purchase', no:b.no, date:b.date, partyName:b.partyName, partyGstin:b.gstin, partyState:b.stateCode, pos:'', reverseCharge:false, itcEligible:true, refNo:'', refDate:'', note:'Imported from ' + prof.name, status:'active', partyAddr:'', shipTo:'', vehicleNo:'', dispatchThrough:'', orderNo:'', orderDate:'', otherRef:'', lines:b.lines.map(l=>({ desc:l.desc, hsn:l.hsn, qty:l.qty, unit:l.unit, rate:l.rate, disc:l.disc, gst:l.gst })), createdAt:new Date().toISOString(), createdBy:(currentStaff && currentStaff.name) || '' };
+    calcInvoice_(d, f); b.d = d;
+    // compare with the file's own totals
+    const tots = b.lines.map(l=>l.fileTotal), allTot = tots.length && tots.every(x=>!isNaN(x));
+    const tvs = b.lines.map(l=>l.fileTv), allTv = tvs.length && tvs.every(x=>!isNaN(x));
+    const tol = 1.5 + 0.02 * b.lines.length;
+    if(allTot){
+      const sum = round2_(tots.reduce((s, x)=>s + x, 0)), one = tots[0], same = b.lines.length > 1 && tots.every(x=>Math.abs(x - one) < 0.005);
+      b.fileTotal = (same && Math.abs(sum - d.total) > tol) ? one : sum;
+      if(Math.abs(b.fileTotal - d.total) > tol) b.warns.push(BT_('Total in file ', 'फाइल का टोटल ') + inr_(b.fileTotal) + BT_(' but app calculates ', ' पर ऐप का हिसाब ') + inr_(d.total) + BT_(' (difference ', ' (अंतर ') + inr_(Math.abs(b.fileTotal - d.total)) + ')'), b.mismatch = true;
+    }
+    if(allTv){
+      const s = round2_(tvs.reduce((a, x)=>a + x, 0));
+      if(Math.abs(s - d.taxable) > tol){ b.warns.push(BT_('Taxable value in file ', 'फाइल की टैक्सेबल वैल्यू ') + inr_(s) + BT_(' but app calculates ', ' पर ऐप का हिसाब ') + inr_(d.taxable)); b.mismatch = true; }
+    }
+    if(b.lines.some(l=>l.usedDef)) (b.infos = b.infos || []).push(BT_('GST rate not in file for some lines - used ', 'कुछ लाइनों में GST रेट फाइल में नहीं – इस्तेमाल किया ') + P.opt.defGst + '%');
+    if(b.stateAssumed) (b.infos = b.infos || []).push(BT_('Supplier state not in file - taken as ', 'फाइल में सप्लायर का राज्य नहीं – माना गया ') + posLabel_(sc));
+    b.checkable = !!(allTot || allTv);
+    if(!b.checkable) b.warns.push(BT_('File has no total / taxable value column, so the amounts could not be cross-checked', 'फाइल में टोटल / टैक्सेबल वैल्यू कॉलम नहीं है, इसलिए रकम का मिलान नहीं हो सका'));
+    b.status = b.warns.length ? 'check' : 'ok';
+  });
+  P.ignored = ignored;
+  return bills;
+}
+function pbiLine_(r, o){
+  const { cell, has, taxMapped, gpScale, itemByName, draftItems, opt } = o, errs = [], warns = [];
+  const N = k=>has(k) ? pbiNum_(cell(r, k)) : NaN;
+  const name = pbiStr_(cell(r, 'item')) || pbiStr_(cell(r, 'desc'));
+  let qty = N('qty'); const alt = N('altQty');
+  let rate = N('rate'), dP = N('discPct'), dA = N('discAmt'), tv = N('taxable'), tot = N('total'), gP = N('gstPct');
+  if(!isNaN(gP)) gP *= gpScale;
+  let tax = 0, taxAny = false; ['gstAmt', 'cgst', 'sgst', 'igst'].forEach(k=>{ const x = N(k); if(!isNaN(x)){ tax += x; taxAny = true; } });
+  const hasTax = taxMapped && (taxAny || true);
+  const key = lc_(name), ex = itemByName.get(key);
+  if((isNaN(qty) || qty === 0) && !isNaN(alt) && alt !== 0){
+    const conv = ex && Number(ex.altConv) > 0 ? Number(ex.altConv) : (draftItems.get(key) && draftItems.get(key).altConv) || 0;
+    if(conv > 0) qty = round2_(alt * conv); else errs.push(BT_('Quantity missing (only alternate qty given and this item has no conversion)', 'Quantity नहीं है (सिर्फ alternate qty है और इस आइटम में कन्वर्ज़न नहीं)'));
+  }
+  if(isNaN(qty)) { if(!errs.length) errs.push(BT_('Quantity missing for "', 'Quantity नहीं है – "') + name + '"'); return { errs, warns }; }
+  if(qty <= 0){ errs.push(BT_('Quantity is zero / negative for "', 'Quantity शून्य / ऋणात्मक है – "') + name + '" (' + qty + ')'); return { errs, warns }; }
+  // taxable value, when the file does not give it
+  if(isNaN(tv)){
+    if(!isNaN(tot) && taxAny) tv = round2_(tot - tax);
+    else if(!isNaN(tot) && !isNaN(gP)) tv = round2_(tot / (1 + gP / 100));
+  }
+  let gross;
+  if(!isNaN(rate)) gross = qty * rate;
+  else if(!isNaN(tv)){
+    if(!isNaN(dA)) gross = tv + dA; else if(!isNaN(dP) && dP < 100) gross = tv / (1 - dP / 100); else gross = tv;
+    rate = gross / qty;
+  }else { errs.push(BT_('Rate / taxable value / total not found for "', 'रेट / टैक्सेबल वैल्यू / टोटल नहीं मिला – "') + name + '"'); return { errs, warns }; }
+  if(rate < 0){ errs.push(BT_('Negative rate for "', 'रेट ऋणात्मक है – "') + name + '"'); return { errs, warns }; }
+  let disc = 0;
+  if(!isNaN(dP) && dP > 0) disc = dP; else if(!isNaN(dA) && dA > 0 && gross > 0) disc = dA / gross * 100;
+  if(disc < 0 || disc >= 100){ warns.push(BT_('Discount looks wrong (', 'डिस्काउंट गलत लग रहा है (') + round2_(disc) + '%) - set to 0'); disc = 0; }
+  disc = Math.round(disc * 10000) / 10000; rate = Math.round(rate * 1000000) / 1000000;
+  const calcTv = round2_(qty * rate * (1 - disc / 100));
+  if(!isNaN(tv) && Math.abs(calcTv - tv) > Math.max(1, Math.abs(tv) * 0.005)) warns.push(BT_('Line taxable ', 'लाइन की टैक्सेबल ') + inr_(tv) + BT_(' in file vs ', ' फाइल में, ऐप में ') + inr_(calcTv));
+  // GST rate
+  let gst = NaN;
+  if(!isNaN(gP)){ gst = pbiSnap_(gP); if(isNaN(gst)){ gst = round2_(gP); warns.push(BT_('Unusual GST rate ', 'अजीब GST रेट ') + gst + '%'); } }
+  else {
+    const base = !isNaN(tv) ? tv : calcTv;
+    if(taxAny && base > 0){ const raw = tax / base * 100; gst = pbiSnap_(raw); if(isNaN(gst)){ gst = round2_(raw); warns.push(BT_('GST rate worked out from amount: ', 'रकम से निकला GST रेट: ') + gst + '%'); } }
+    else if(!isNaN(tot) && base > 0 && tot >= base){ const raw = (tot / base - 1) * 100; gst = pbiSnap_(raw); if(isNaN(gst)){ gst = round2_(raw); warns.push(BT_('GST rate worked out from total: ', 'टोटल से निकला GST रेट: ') + gst + '%'); } }
+    else if(taxAny && base === 0) gst = 0;
+  }
+  let usedDef = false;
+  if(isNaN(gst)){
+    if(opt.defGst !== '' && opt.defGst != null){ gst = Number(opt.defGst); usedDef = true; }
+    else { errs.push(BT_('GST rate not found for "', 'GST रेट नहीं मिला – "') + name + '"'); return { errs, warns }; }
+  }
+  // unit, HSN, item master
+  let unit = '';
+  const ut = pbiStr_(cell(r, 'unit'));
+  if(ut){ unit = pbiUnit_(ut); if(!unit) warns.push(BT_('Unit "', 'यूनिट "') + ut + BT_('" not recognised', '" पहचानी नहीं गई')); }
+  if(!unit) unit = ex && ex.unit ? ex.unit : unitDefault_();
+  let hsn = pbiStr_(cell(r, 'hsn')).replace(/\.0+$/, '').replace(/\s/g, '');
+  if(hsn && !/^\d{2,8}$/.test(hsn)){ warns.push(BT_('HSN "', 'HSN "') + hsn + BT_('" ignored', '" छोड़ा गया')); hsn = ''; }
+  if(!hsn && ex) hsn = ex.hsn || '';
+  let isNew = false;
+  if(!ex){
+    isNew = true;
+    if(!draftItems.has(key)){
+      const d = { id:uid(), name, group:'', unit, hsn, gst, openQty:'', purchaseRate:round2_(rate * (1 - disc / 100)), markupPct:0, saleRate:0 };
+      if(!isNaN(alt) && alt > 0 && qty > 0 && opt.altUnit && opt.altUnit !== unit){ d.altUnit = opt.altUnit; d.altConv = Math.round(qty / alt * 10000) / 10000; }
+      draftItems.set(key, d);
+    }
+  }
+  return { errs, warns, line:{ desc:ex ? ex.name : name, hsn, qty, unit, rate, disc, gst, fileTotal:tot, fileTv:tv, isNew, usedDef } };
+}
+function pbiPreview_(){
+  const P = PBI_; P.map = Object.assign({}, P.map);
+  let bills;
+  try{ bills = pbiBuild_(); }catch(e){ console.error(e); const m = document.getElementById('pbiMsg'); if(m) m.innerHTML = '<div class="msg err">' + escapeHtml(String((e && e.message) || e)) + '</div>'; return; }
+  P.bills = bills; P.sel = {}; bills.forEach((b, i)=>{ if(b.status === 'ok') P.sel[i] = true; });
+  if(!bills.length){ const m = document.getElementById('pbiMsg'); if(m) m.innerHTML = '<div class="msg err">' + BT_('No bills found with this column match. Check the heading row and the columns.', 'इस कॉलम मिलान से कोई बिल नहीं मिला। हेडिंग लाइन और कॉलम जांचें।') + '</div>'; return; }
+  P.step = 3; pbiRender_();
+}
+function pbiStep3_(){
+  const P = PBI_, B = P.bills, cnt = s=>B.filter(b=>b.status === s).length, nsel = Object.keys(P.sel).filter(k=>P.sel[k]).length;
+  const chip = (c, n, l)=>`<span style="display:inline-block;padding:4px 10px;border-radius:14px;background:${c};font-size:12px;font-weight:700;margin:2px 4px 2px 0;">${n} ${l}</span>`;
+  const tag = b=>b.status === 'ok' ? '<span style="color:#1a7f37;font-weight:700;">✔ ' + BT_('Matches', 'मिल गया') + '</span>' : b.status === 'check' ? '<span style="color:#b7791f;font-weight:700;">⚠ ' + BT_('Check', 'जांचें') + '</span>' : b.status === 'dup' ? '<span style="color:#666;font-weight:700;">⏭ ' + BT_('Already in books', 'पहले से है') + '</span>' : '<span style="color:#c0392b;font-weight:700;">✖ ' + BT_('Problem', 'दिक्कत') + '</span>';
+  const rows = B.slice(0, 600).map((b, i)=>{
+    const dis = b.status === 'err' || b.status === 'dup', d = b.d;
+    const msgs = (b.errs.map(x=>'<div style="color:#c0392b;">' + escapeHtml(x) + '</div>')).concat(b.warns.map(x=>'<div style="color:#8a5a00;">' + escapeHtml(x) + '</div>')).concat((b.infos || []).map(x=>'<div class="subtle">' + escapeHtml(x) + '</div>'));
+    if(b.dup) msgs.push('<div class="subtle">' + BT_('Same bill no. and supplier is already in your purchases - skipped.', 'यही बिल नं. और सप्लायर आपकी खरीद में पहले से है – छोड़ा गया।') + '</div>');
+    if(b.partyNew && !dis) msgs.push('<div class="subtle">' + BT_('New supplier will be created', 'नया सप्लायर बनेगा') + '</div>');
+    const nNew = b.lines.filter(l=>l.isNew).length; if(nNew && !dis) msgs.push('<div class="subtle">' + nNew + ' ' + BT_('new stock item(s) will be created', 'नए स्टॉक आइटम बनेंगे') + '</div>');
+    const lines = d ? `<details style="margin-top:4px;"><summary style="cursor:pointer;font-size:12px;">${BT_('View lines', 'लाइनें देखें')} (${d.lines.length})</summary><table class="acct-tbl" style="font-size:12px;"><thead><tr><th>${BT_('Item', 'आइटम')}</th><th>HSN</th><th class="r">${BT_('Qty', 'मात्रा')}</th><th class="r">${BT_('Rate', 'रेट')}</th><th class="r">${BT_('Disc %', 'छूट %')}</th><th class="r">GST %</th><th class="r">${BT_('Taxable', 'टैक्सेबल')}</th></tr></thead><tbody>${d.lines.map(l=>`<tr><td>${escapeHtml(l.desc)}</td><td>${escapeHtml(l.hsn || '')}</td><td class="r">${l.qty} ${escapeHtml(unitUi_ ? unitUi_(l.unit) : l.unit)}</td><td class="r">${inr_(l.rate)}</td><td class="r">${l.disc || ''}</td><td class="r">${l.gst}</td><td class="r">${inr_(l._tv)}</td></tr>`).join('')}</tbody></table></details>` : '';
+    return `<tr><td><input type="checkbox" ${P.sel[i] ? 'checked' : ''} ${dis ? 'disabled' : ''} onchange="pbiTog_(${i},this.checked)"></td><td>${escapeHtml(b.fileNo || b.no)}</td><td>${b.date ? dmy_(b.date) : ''}</td><td>${escapeHtml(b.partyName || b.party || '')}${b.gstin ? '<br><small>' + escapeHtml(b.gstin) + '</small>' : ''}</td><td class="r">${d ? inr_(d.taxable) : ''}</td><td class="r">${d ? inr_(d.cgst + d.sgst + d.igst) : ''}</td><td class="r"><b>${d ? inr_(d.total) : ''}</b>${b.fileTotal !== undefined ? '<br><small>' + BT_('file', 'फाइल') + ' ' + inr_(b.fileTotal) + '</small>' : ''}</td><td style="min-width:220px;">${tag(b)}${msgs.join('')}${lines}</td></tr>`;
+  }).join('');
+  return `<div class="subtle">${BT_('3. Check before import', '3. इम्पोर्ट से पहले जांच')} · <b>${escapeHtml(pbiProf_().name)}</b> · ${escapeHtml(P.file)}</div>
+    <div style="margin:8px 0;">${chip('#dff5e5', cnt('ok'), BT_('match the file totals', 'फाइल के टोटल से मिले'))}${chip('#fff3d6', cnt('check'), BT_('need a look', 'देखने हैं'))}${chip('#fde0dd', cnt('err'), BT_('have problems', 'में दिक्कत'))}${chip('#e6e6e6', cnt('dup'), BT_('already in books', 'पहले से हैं'))}</div>
+    <div class="subtle" style="margin-bottom:6px;">${BT_('Only bills whose amounts match the file are ticked. Tick a "Check" bill only after you have looked at it. Nothing is saved until you press Import.', 'सिर्फ वही बिल टिक हैं जिनकी रकम फाइल से मिलती है। "जांचें" वाला बिल देखने के बाद ही टिक करें। Import दबाने तक कुछ सेव नहीं होता।')}${P.ignored ? ' ' + BT_(P.ignored + ' row(s) without an item name (freight / round-off etc.) were not imported as items.', P.ignored + ' लाइनें बिना आइटम नाम की (भाड़ा / राउंड-ऑफ आदि) आइटम की तरह इम्पोर्ट नहीं हुईं।') : ''}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;"><button class="btn-pill ghost" onclick="pbiAll_(true)">${BT_('Tick all importable', 'सभी चुनें')}</button><button class="btn-pill ghost" onclick="pbiAll_(false)">${BT_('Untick all', 'सब हटाएं')}</button></div>
+    <div style="overflow-x:auto;"><table class="acct-tbl"><thead><tr><th></th><th>${BT_('Bill no.', 'बिल नं.')}</th><th>${BT_('Date', 'तारीख')}</th><th>${BT_('Supplier', 'सप्लायर')}</th><th class="r">${BT_('Taxable', 'टैक्सेबल')}</th><th class="r">GST</th><th class="r">${BT_('Total', 'कुल')}</th><th>${BT_('Result', 'नतीजा')}</th></tr></thead><tbody>${rows}</tbody></table></div>${B.length > 600 ? `<div class="subtle">${BT_('Showing first 600 bills of ', 'पहले 600 बिल दिख रहे हैं, कुल ')}${B.length}.</div>` : ''}
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;position:sticky;bottom:0;background:#fff;padding:8px 0;"><button class="btn-pill ghost" onclick="PBI_.step=2;pbiRender_()">← ${BT_('Back to columns', 'कॉलम पर वापस')}</button><button id="pbiImpBtn" class="primary" style="width:auto;padding:10px 18px;" ${nsel ? '' : 'disabled'} onclick="pbiImport_()">📥 ${BT_('Import', 'इम्पोर्ट')} ${nsel} ${BT_('bill(s)', 'बिल')}</button></div><div id="pbiMsg"></div>`;
+}
+function pbiTog_(i, on){ PBI_.sel[i] = !!on; const n = Object.keys(PBI_.sel).filter(k=>PBI_.sel[k]).length, b = document.getElementById('pbiImpBtn'); if(b){ b.disabled = !n; b.innerHTML = '📥 ' + BT_('Import', 'इम्पोर्ट') + ' ' + n + ' ' + BT_('bill(s)', 'बिल'); } }
+function pbiAll_(on){ PBI_.sel = {}; if(on) PBI_.bills.forEach((b, i)=>{ if(b.status !== 'err' && b.status !== 'dup') PBI_.sel[i] = true; }); pbiRender_(); }
+function pbiImport_(){
+  const P = PBI_, f = firm_(), picks = P.bills.filter((b, i)=>P.sel[i] && b.d && b.status !== 'err' && b.status !== 'dup');
+  if(!picks.length) return;
+  let nBill = 0, nParty = 0, nItem = 0, skipped = 0;
+  const seen = new Set();
+  picks.forEach(b=>{
+    const k = b.d.no + '|' + lc_(b.d.partyName);
+    if(seen.has(k) || acctInvoices.some(x=>x.kind === 'purchase' && x.status !== 'cancelled' && x.no === b.d.no && ((x.partyGstin || '') === (b.d.partyGstin || '') || lc_(x.partyName) === lc_(b.d.partyName)))){ skipped++; return; }
+    seen.add(k);
+    // supplier
+    const pm = acctParties.find(p=>lc_(p.name) === lc_(b.d.partyName));
+    if(!pm){ acctParties.push({ id:uid(), name:b.d.partyName, gstin:b.d.partyGstin, state:b.d.partyState, addr:'' }); nParty++; }
+    else { if(!pm.gstin && b.d.partyGstin) pm.gstin = b.d.partyGstin; if(!pm.state && b.d.partyState) pm.state = b.d.partyState; }
+    // stock items
+    b.d.lines.forEach((l, idx)=>{
+      if(stockItems.some(i=>lc_(i.name) === lc_(l.desc))) return;
+      const dr = P.drafts && P.drafts.get(lc_(l.desc));
+      const it = { id:uid(), name:l.desc, group:'', unit:l.unit, hsn:l.hsn || '', gst:Number(l.gst) || 0, openQty:'', purchaseRate:round2_(l.rate * (1 - (l.disc || 0) / 100)), markupPct:0, saleRate:0 };
+      if(dr && dr.altUnit){ it.altUnit = dr.altUnit; it.altConv = dr.altConv; }
+      stockItems.push(it); nItem++;
+    });
+    calcInvoice_(b.d, f);
+    acctInvoices.push(b.d); nBill++;
+  });
+  if(!stockSave_() || !acctSave_()) return;
+  pbiRemember_();
+  try{ logActivity('Purchase Import', nBill + ' bills from ' + pbiProf_().name); }catch(e){}
+  const msg = nBill + ' ' + BT_('purchase bill(s) imported', 'परचेज बिल इम्पोर्ट हुए') + (nParty ? ' · ' + nParty + ' ' + BT_('new supplier(s)', 'नए सप्लायर') : '') + (nItem ? ' · ' + nItem + ' ' + BT_('new item(s)', 'नए आइटम') : '') + (skipped ? ' · ' + skipped + ' ' + BT_('skipped (already present)', 'छोड़े (पहले से मौजूद)') : '');
+  pbiClose_(); acctView = 'purchases'; acctMonth = ''; acctQuery = ''; render();
+  try{ if(typeof toast === 'function') toast(msg); else alert(msg); }catch(e){ alert(msg); }
+  try{ gstChkRefresh_(); }catch(e){}
+}
 </script>
 </body>
 </html>
