@@ -563,7 +563,7 @@
   .zoom-img{ width:100%; max-height:62vh; object-fit:contain; background:#111; border-radius:10px; display:block; }
 
 .acct-tbl{width:100%;border-collapse:collapse;font-size:13px}.acct-tbl th,.acct-tbl td{padding:7px 6px;border-bottom:1px solid #e3e8ef;text-align:left;vertical-align:top}
-.acct-tbl .r{text-align:right;white-space:nowrap}.acct-tbl tr.cx td{opacity:.5;text-decoration:line-through}.acct-tbl td.act{white-space:nowrap}.acct-tbl td.act button{background:none;border:none;font-size:17px;cursor:pointer;padding:2px 4px}
+.acct-tbl .r{text-align:right;white-space:nowrap}.acct-tbl tr.cx td{opacity:.5;text-decoration:line-through}.acct-tbl td.act{white-space:nowrap}.acct-tbl td.act button.act-edit{border:1px solid #0288D1;color:#0288D1;border-radius:6px;padding:3px 10px;font-size:13px;font-weight:700;background:#fff}.acct-tbl td.act button{background:none;border:none;font-size:17px;cursor:pointer;padding:2px 4px}
 .acct-tbl tfoot td{border-top:2px solid #cfd8e3}
 .tv{position:fixed;inset:0;background:#f6fcee;display:flex;flex-direction:column;font-size:14px}.tvroot{display:flex;flex-direction:column;height:100%;width:100%}
 .tv-top{background:#173c6b;color:#fff;padding:7px 14px;display:flex;justify-content:space-between;align-items:center}.tv-top b{font-size:15px}.tv-x{background:none;border:none;color:#fff;font-size:18px;cursor:pointer}
@@ -8445,7 +8445,7 @@ function vchRowsHtml_(list){
       : escapeHtml(v.party || '') + (bills ? `<br><small>Against ${escapeHtml(bills)}</small>` : '');
     return `<tr class="${cx ? 'cx' : ''}"><td>${escapeHtml(v.no)}${cx ? ' <span style="color:#c0392b;font-weight:700;font-size:11px;">CANCELLED</span>' : ''}</td><td>${dmy_(v.date)}</td><td>${mid}</td>
       <td>${v.kind === 'journal' ? '' : escapeHtml(v.mode || '') + (v.ref ? `<br><small>${escapeHtml(v.ref)}</small>` : '')}</td><td>${escapeHtml(v.narration || '')}</td><td class="r"><b>${inr_(vchAmount_(v))}</b></td>
-      <td class="act">${cx ? '' : `<button title="Edit" onclick="vchOpen_('${v.kind}','${v.id}')">✏️</button>`}${!cx && canCurrentUserDelete() ? `<button title="Cancel" onclick="vchCancel_('${v.id}')">✖</button>` : ''}${cx && canCurrentUserDelete() ? `<button title="Delete permanently" onclick="vchDelete_('${v.id}')">🗑️</button>` : ''}</td></tr>`;
+      <td class="act">${cx ? '' : `<button class="act-edit" title="Edit" onclick="vchOpen_('${v.kind}','${v.id}')">Edit</button>`}${!cx && canCurrentUserDelete() ? `<button title="Cancel" onclick="vchCancel_('${v.id}')">✖</button>` : ''}${cx && canCurrentUserDelete() ? `<button title="Delete permanently" onclick="vchDelete_('${v.id}')">🗑️</button>` : ''}</td></tr>`;
   }).join('');
 }
 function renderVouchers(main){
@@ -8876,7 +8876,7 @@ function renderAcct(main){
       </div>
       ${list.length ? `<div style="overflow-x:auto;"><table class="acct-tbl"><thead><tr><th>${BT_('No.','नं.')}</th><th>${BT_('Date','तारीख')}</th><th>${BT_('Party','पार्टी')}</th><th class="r">${BT_('Taxable','टैक्सेबल')}</th><th class="r">GST</th><th class="r">${BT_('Total','कुल')}</th><th></th></tr></thead><tbody>
         ${list.slice(0, ACCT_ROWCAP_).map(i=>`<tr class="${i.status === 'cancelled' ? 'cx' : ''}"><td>${escapeHtml(i.no)}${i.kind === 'credit_note' ? ' <small>(CN)</small>' : ''}${i.kind === 'debit_note' ? ' <small>(DN - purchase return)</small>' : ''}${i.status === 'cancelled' ? ' <span style="color:#c0392b;font-weight:700;font-size:11px;">CANCELLED</span>' : ''}</td><td>${dmy_(i.date)}</td><td>${escapeHtml(i.partyName || '')}${i.partyGstin ? `<br><small>${escapeHtml(i.partyGstin)}</small>` : ''}</td><td class="r">${inr_(sg(i) * i.taxable)}</td><td class="r">${inr_(sg(i) * (i.cgst + i.sgst + i.igst))}</td><td class="r"><b>${inr_(sg(i) * i.total)}</b></td>
-          <td class="act">${sales || i.kind === 'debit_note' ? `<button title="PDF" onclick="acctPdf_('${i.id}')">📄</button>` : ''}${i.status === 'cancelled' ? '' : `<button title="Edit" onclick="acctOpen_('${i.kind}','${i.id}')">✏️</button>`}${i.status !== 'cancelled' && canCurrentUserDelete() ? `<button title="Cancel" onclick="acctCancel_('${i.id}')">✖</button>` : ''}${i.status === 'cancelled' && canCurrentUserDelete() ? `<button title="Delete permanently" onclick="acctDeleteInv_('${i.id}')">🗑️</button>` : ''}</td></tr>`).join('')}
+          <td class="act">${sales || i.kind === 'debit_note' ? `<button title="PDF" onclick="acctPdf_('${i.id}')">📄</button>` : ''}${i.status === 'cancelled' ? '' : `<button class="act-edit" title="Edit" onclick="acctOpen_('${i.kind}','${i.id}')">Edit</button>`}${i.status !== 'cancelled' && canCurrentUserDelete() ? `<button title="Cancel" onclick="acctCancel_('${i.id}')">✖</button>` : ''}${i.status === 'cancelled' && canCurrentUserDelete() ? `<button title="Delete permanently" onclick="acctDeleteInv_('${i.id}')">🗑️</button>` : ''}</td></tr>`).join('')}
         </tbody><tfoot><tr><td colspan="3"><b>${BT_('Total','कुल')}</b></td><td class="r"><b>${inr_(tot.t)}</b></td><td class="r"><b>${inr_(tot.x)}</b></td><td class="r"><b>${inr_(tot.g)}</b></td><td></td></tr></tfoot></table></div>${list.length > ACCT_ROWCAP_ ? `<div class="subtle" style="margin-top:6px;">Showing the latest ${ACCT_ROWCAP_} of ${list.length}. Choose a month or search to see the others (totals above are for all ${list.length}).</div>` : ''}`
       : `<div class="empty">${BT_('Nothing here yet','अभी कुछ नहीं है')}</div>`}`;
   }
@@ -10633,7 +10633,7 @@ function gwAlterAll_(main){
     <input placeholder="Search name / group / HSN" value="${h_(gwQ)}" oninput="gwQ=this.value;clearTimeout(window._gq);window._gq=setTimeout(()=>{render();const e=document.getElementById('gwSrch');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},300)" id="gwSrch" style="width:100%;margin-bottom:8px;">
     <div style="overflow-x:auto;"><table class="acct-tbl"><thead><tr><th>Name</th><th>Type</th><th>Under / Group</th><th>Details</th><th class="r">Opening</th><th></th></tr></thead><tbody>
     ${list.slice(0, 300).map(r=>`<tr><td><b>${h_(r.name)}</b></td><td>${r.type}</td><td>${h_(r.under)}</td><td><small>${h_(r.det)}</small></td><td class="r">${r.open ? inr_(Math.abs(r.open)) + (r.open > 0 ? ' Dr' : ' Cr') : ''}</td>
-      <td class="act">${r.kind === 'sys' ? '<small>fixed</small>' : `<button title="Alter" onclick="gwAlterRow_('${r.kind}','${h_(r.key).replace(/'/g, '&#39;')}')">✏️</button><button title="Delete" onclick="gwDeleteRow_('${r.kind}','${h_(r.key).replace(/'/g, '&#39;')}')">🗑️</button>`}</td></tr>`).join('') || '<tr><td colspan="6">Nothing found.</td></tr>'}</tbody></table></div>
+      <td class="act">${r.kind === 'sys' ? '<small>fixed</small>' : `<button class="act-edit" title="Edit" onclick="gwAlterRow_('${r.kind}','${h_(r.key).replace(/'/g, '&#39;')}')">Edit</button><button title="Delete" onclick="gwDeleteRow_('${r.kind}','${h_(r.key).replace(/'/g, '&#39;')}')">🗑️</button>`}</td></tr>`).join('') || '<tr><td colspan="6">Nothing found.</td></tr>'}</tbody></table></div>
     ${list.length > 300 ? `<div class="subtle" style="margin-top:6px;">Showing 300 of ${list.length}. Type in the search box to narrow it.</div>` : ''}</div>`;
 }
 
@@ -12594,6 +12594,540 @@ function pbiImport_(){
   try{ if(typeof toast === 'function') toast(msg); else alert(msg); }catch(e){ alert(msg); }
   try{ gstChkRefresh_(); }catch(e){}
 }
+</script>
+<script>
+/* =====================================================================================
+   VOICE BILL ASSISTANT  (plain rules, no AI)
+   A 🎤 button inside every Sale / Purchase / Credit Note / Debit Note form. The app asks one
+   question at a time (date, bill no., party, item, quantity, rate, discount ...), listens,
+   fills the form, and speaks back what it understood. A party / item that is not in the books
+   is offered for creation: the normal create window opens and is filled step by step by voice.
+   At the end it reads out items, total quantity, taxable value and bill value and saves only
+   after a spoken "yes".
+   ===================================================================================== */
+let VB_ = null;
+const vbLangPref_ = ()=>{ try{ return localStorage.getItem('ssa_vb_lang') || 'hi'; }catch(e){ return 'hi'; } };
+const S_ = (en, hi)=>(VB_ && VB_.lang === 'en') ? en : hi;
+
+/* ---------- Hindi (Devanagari) -> Latin, so Hindi speech can be compared with names typed in English ---------- */
+const VB_CONS_ = { 'क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'n','च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'n','ट':'t','ठ':'th','ड':'d','ढ':'dh','ण':'n','त':'t','थ':'th','द':'d','ध':'dh','न':'n','प':'p','फ':'f','ब':'b','भ':'bh','म':'m','य':'y','र':'r','ल':'l','व':'v','श':'sh','ष':'sh','स':'s','ह':'h','ळ':'l' };
+const VB_IV_ = { 'अ':'a','आ':'aa','इ':'i','ई':'ee','उ':'u','ऊ':'oo','ए':'e','ऐ':'ai','ओ':'o','औ':'au','ऋ':'ri','ऑ':'o' };
+const VB_MA_ = { 'ा':'aa','ि':'i','ी':'ee','ु':'u','ू':'oo','े':'e','ै':'ai','ो':'o','ौ':'au','ृ':'ri','ॉ':'o' };
+function vbLatin_(s){
+  s = String(s == null ? '' : s); if(!/[ऀ-ॿ]/.test(s)) return s;
+  const ch = Array.from(s.normalize('NFC').replace(/[०-९]/g, c=>'०१२३४५६७८९'.indexOf(c))); let out = '', i = 0;
+  const dev = c=>!!c && /[ऀ-ॿ]/.test(c);
+  while(i < ch.length){
+    const c = ch[i];
+    if(VB_CONS_[c]){
+      let r = VB_CONS_[c], j = i + 1;
+      if(ch[j] === '़'){ if(c === 'ड') r = 'r'; else if(c === 'ढ') r = 'rh'; else if(c === 'ज') r = 'z'; j++; }
+      const nx = ch[j];
+      if(nx === '्'){ out += r; i = j + 1; continue; }
+      if(VB_MA_[nx]){ out += r + VB_MA_[nx]; i = j + 1; continue; }
+      out += r + (dev(nx) ? 'a' : ''); i = j; continue;
+    }
+    if(VB_IV_[c]) out += VB_IV_[c];
+    else if(c === 'ं' || c === 'ँ') out += 'n';
+    else if(c === 'ः') out += 'h';
+    else if(c === '्' || c === '़' || c === '।') out += c === '।' ? ' ' : '';
+    else out += c;
+    i++;
+  }
+  return out;
+}
+function vbSkel_(s){
+  s = vbLatin_(s).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ');
+  s = s.replace(/ph/g, 'f').replace(/sh/g, 's').replace(/ch/g, 'c').replace(/[kq]/g, 'k').replace(/c/g, 'k').replace(/w/g, 'v').replace(/z/g, 'j').replace(/x/g, 'ks').replace(/([a-z])h/g, '$1');
+  return s.split(/\s+/).filter(Boolean).map(w=>(w[0] + w.slice(1).replace(/[aeiou]+/g, '')).replace(/(.)\1+/g, '$1')).join('');
+}
+function vbLev_(a, b){
+  const m = a.length, n = b.length; if(!m || !n) return Math.max(m, n);
+  let prev = Array.from({ length:n + 1 }, (_, j)=>j);
+  for(let i = 1; i <= m; i++){ const cur = [i]; for(let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[n];
+}
+function vbSim_(a, b){
+  const x = vbSkel_(a), y = vbSkel_(b); if(!x || !y) return 0;
+  let sim = 1 - vbLev_(x, y) / Math.max(x.length, y.length);
+  if(x.length >= 3 && y.length >= 3 && (y.startsWith(x) || x.startsWith(y))) sim = Math.max(sim, 0.8);
+  return sim;
+}
+const vbCompact_ = s=>vbLatin_(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+function vbBest_(names, spoken){
+  const c = vbCompact_(spoken); let best = null;
+  names.forEach(n=>{
+    const exact = vbCompact_(n) === c && !!c, sim = exact ? 1 : vbSim_(spoken, n);
+    if(!best || sim > best.sim) best = { name:n, sim, exact };
+  });
+  return best;
+}
+function vbClean_(t){
+  let s = vbLatin_(t).replace(/\s+/g, ' ').trim();
+  s = s.replace(/^(?:naam|name|नाम)\s+/i, '');
+  if(s && s === s.toLowerCase()) s = s.replace(/(^|\s)([a-z])/g, (m, a, b)=>a + b.toUpperCase());
+  return s.slice(0, 100);
+}
+
+/* ---------- numbers, yes / no, dates, units ---------- */
+const VB_NW_ = (()=>{
+  const m = {};
+  const add = (words, v)=>words.split(',').forEach(w=>{ w = w.trim(); if(w) m[w] = v; });
+  add('zero,shunya,शून्य,जीरो', 0); add('one,ek,एक', 1); add('two,do,दो', 2); add('three,teen,तीन', 3); add('four,char,chaar,चार', 4); add('five,paanch,panch,पांच,पाँच', 5); add('six,chhe,chheh,che,छह,छः,छे,छै', 6); add('seven,saat,सात', 7); add('eight,aath,आठ', 8); add('nine,nau,नौ', 9); add('ten,das,दस', 10);
+  add('eleven,gyarah,ग्यारह', 11); add('twelve,barah,बारह', 12); add('thirteen,terah,तेरह', 13); add('fourteen,chaudah,चौदह', 14); add('fifteen,pandrah,पंद्रह,पन्द्रह', 15); add('sixteen,solah,सोलह', 16); add('seventeen,satrah,सत्रह', 17); add('eighteen,atharah,अठारह', 18); add('nineteen,unnis,उन्नीस', 19); add('twenty,bees,बीस', 20);
+  const hi = 'इक्कीस,बाईस,तेईस,चौबीस,पच्चीस,छब्बीस,सत्ताईस,अट्ठाईस,उनतीस,तीस,इकतीस,बत्तीस,तैंतीस,चौंतीस,पैंतीस,छत्तीस,सैंतीस,अड़तीस,उनतालीस,चालीस,इकतालीस,बयालीस,तैंतालीस,चवालीस,पैंतालीस,छियालीस,सैंतालीस,अड़तालीस,उनचास,पचास,इक्यावन,बावन,तिरपन,चौवन,पचपन,छप्पन,सत्तावन,अट्ठावन,उनसठ,साठ,इकसठ,बासठ,तिरसठ,चौंसठ,पैंसठ,छियासठ,सड़सठ,अड़सठ,उनहत्तर,सत्तर,इकहत्तर,बहत्तर,तिहत्तर,चौहत्तर,पचहत्तर,छिहत्तर,सतहत्तर,अठहत्तर,उन्यासी,अस्सी,इक्यासी,बयासी,तिरासी,चौरासी,पचासी,छियासी,सत्तासी,अट्ठासी,नवासी,नब्बे,इक्यानवे,बानवे,तिरानवे,चौरानवे,पंचानवे,छियानवे,सत्तानवे,अट्ठानवे,निन्यानवे'.split(',');
+  hi.forEach((w, i)=>{ m[w] = 21 + i; });
+  add('thirty,tees', 30); add('forty,chalis,chaalis', 40); add('fifty,pachas,pachaas', 50); add('sixty,saath', 60); add('seventy,sattar', 70); add('eighty,assi', 80); add('ninety,nabbe', 90);
+  return m;
+})();
+const VB_MULT_ = { 'hundred':100, 'sau':100, 'सौ':100, 'thousand':1000, 'hazar':1000, 'hazaar':1000, 'hajar':1000, 'हजार':1000, 'हज़ार':1000, 'lakh':100000, 'lac':100000, 'लाख':100000, 'crore':10000000, 'करोड़':10000000 };
+function vbNum_(text){
+  const s = String(text == null ? '' : text).toLowerCase().replace(/[०-९]/g, c=>'०१२३४५६७८९'.indexOf(c)).replace(/(\d),(\d)/g, '$1$2');
+  const toks = s.split(/[^a-z0-9ऀ-ॿ.]+/).filter(Boolean);
+  let total = 0, cur = 0, any = false, half = false;
+  toks.forEach(t=>{
+    if(/^\d+(\.\d+)?$/.test(t)){ cur += parseFloat(t) + (half ? 0.5 : 0); half = false; any = true; }
+    else if(VB_NW_[t] !== undefined){ cur += VB_NW_[t] + (half ? 0.5 : 0); half = false; any = true; }
+    else if(VB_MULT_[t]){ const mu = VB_MULT_[t]; if(mu === 100) cur = (cur || 1) * 100; else { total += (cur || 1) * mu; cur = 0; } any = true; }
+    else if(t === 'dedh' || t === 'डेढ़' || t === 'डेढ'){ cur += 1.5; any = true; }
+    else if(t === 'dhai' || t === 'ढाई'){ cur += 2.5; any = true; }
+    else if(t === 'sadhe' || t === 'साढ़े' || t === 'साढे'){ half = true; }
+  });
+  return any ? total + cur : null;
+}
+function vbYN_(t){
+  const s = ' ' + vbLatin_(t).toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
+  if(/ (na|naa|nahi|nahin|nahee|naheen|nai|no|nope|mat|matt|cancel|ruko|ruk|dont|don t|not) /.test(s)) return 'no';
+  if(/ (ha|haa|haan|han|hanji|haanji|haji|hn|yes|yeah|yep|ok|okay|ok hai|theek|thik|theek hai|sahi|sahee|kar|karo|kardo|kijiye|kijiy|jee|ji|bilkul|sure|save|confirm|correct|right|done|krdo|kro) /.test(s)) return 'yes';
+  return null;
+}
+const VB_MONTH_ = { jan:1, jana:1, far:2, feb:2, mar:3, apr:4, apra:4, mai:5, may:5, joo:6, jun:6, jul:7, aga:8, aug:8, sit:9, sep:9, akt:10, oct:10, akto:10, nav:11, nov:11, dis:12, dec:12 };
+function vbDate_(t){
+  const s = vbLatin_(t).toLowerCase().replace(/[०-९]/g, c=>'०१२३४५६७८९'.indexOf(c)), td = new Date();
+  const iso = (y, m, d)=>{ const dt = new Date(Date.UTC(y, m - 1, d)); if(dt.getUTCMonth() !== m - 1 || y < 2000) return ''; const p = n=>String(n).padStart(2, '0'); return y + '-' + p(m) + '-' + p(d); };
+  const ago = n=>{ const d = new Date(td.getFullYear(), td.getMonth(), td.getDate() - n); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+  if(/\b(aaj|aj|today)\b/.test(s)) return ago(0);
+  if(/\b(parso|parson)\b/.test(s)) return ago(2);
+  if(/\b(kal|kl|yesterday)\b/.test(s)) return ago(1);
+  let m = s.match(/(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\s*[\/\-.]\s*(\d{2,4}))?/) || s.match(/(\d{1,2})\s+(\d{1,2})(?:\s+(\d{4}))?\b/);
+  let d, mo, y;
+  if(m){ d = +m[1]; mo = +m[2]; y = m[3] ? +m[3] : td.getFullYear(); }
+  else if((m = s.match(/(\d{1,2})\s*(?:st|nd|rd|th|tarikh|taarikh)?\s*(?:of\s+)?([a-z]{3,})\s*(\d{4})?/))){
+    const k = Object.keys(VB_MONTH_).sort((a, b)=>b.length - a.length).find(x=>m[2].startsWith(x)); if(!k) return ''; d = +m[1]; mo = VB_MONTH_[k]; y = m[3] ? +m[3] : td.getFullYear();
+  } else return '';
+  if(y < 100) y += 2000; if(mo > 12 && d <= 12){ const x = d; d = mo; mo = x; }
+  return iso(y, mo, d);
+}
+const VB_UNITS_ = { pees:'pcs', piece:'pcs', pcs:'pcs', pc:'pcs', nag:'pcs', boks:'box', box:'box', dibba:'box', dibbe:'box', kilo:'kg', kg:'kg', meetar:'meter', meter:'meter', darjan:'dozen', dozen:'dozen', set:'set', sait:'set', joree:'pair', jodi:'pair', pair:'pair', paiket:'packet', packet:'packet', boree:'bag', bori:'bag', bag:'bag', kaartan:'carton', carton:'carton', bandal:'bundle', bundle:'bundle', rol:'roll', roll:'roll', botal:'bottle', bottle:'bottle', leetar:'litre', litre:'litre', liter:'litre' };
+function vbUnit_(t){
+  const toks = vbLatin_(t).toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  for(const w of toks){ if(VB_UNITS_[w]) return VB_UNITS_[w]; const u = (typeof pbiUnit_ === 'function') ? pbiUnit_(w) : ''; if(u) return u; }
+  return '';
+}
+const vbMoney_ = n=>String(Math.round((Number(n) || 0) * 100) / 100);
+const vbSame_ = t=>/\b(same|wahi|vahi|yahi|yehi|wahee|vahee|ye hi|yahee)\b/.test(' ' + vbLatin_(t).toLowerCase() + ' ');
+const vbSkip_ = t=>/\b(skip|chhodo|chodo|chhod|aage|agey|next|nahi hai|nahin hai|koi nahi|none)\b/.test(' ' + vbLatin_(t).toLowerCase().replace(/[^a-z ]+/g, ' ') + ' ');
+
+/* ---------- speaking and listening ---------- */
+function vbSpeak_(text, done){
+  const token = ++VB_.spk; let fin = ()=>{ if(!VB_ || VB_.spk !== token) return; VB_.spk++; clearTimeout(VB_.tmr); VB_.speaking = false; if(done) done(); };
+  VB_.speaking = true; clearTimeout(VB_.tmr);
+  try{ speechSynthesis.cancel(); }catch(e){}
+  if(!('speechSynthesis' in window) || VB_.mute){ setTimeout(fin, 60); return; }
+  try{
+    const u = new SpeechSynthesisUtterance(text); u.lang = VB_.lang === 'en' ? 'en-IN' : 'hi-IN'; u.onend = fin; u.onerror = fin;
+    VB_.tmr = setTimeout(fin, Math.min(40000, 3000 + text.length * 130));
+    speechSynthesis.speak(u);
+  }catch(e){ setTimeout(fin, 60); }
+}
+function vbStopRec_(){ if(VB_ && VB_.rec){ try{ VB_.rec.onend = null; VB_.rec.onresult = null; VB_.rec.onerror = null; VB_.rec.abort(); }catch(e){} VB_.rec = null; } if(VB_) VB_.listening = false; }
+function vbListen_(){
+  if(!VB_ || !VB_.on || !VB_.q) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ VB_.hint = S_('Voice input is not supported in this browser - type the answer below.', 'इस ब्राउज़र में आवाज़ से इनपुट नहीं चलता - नीचे टाइप करके जवाब दें।'); vbRender_(); return; }
+  vbStopRec_();
+  const rec = new SR(), q = VB_.q; rec.lang = VB_.lang === 'en' ? 'en-IN' : 'hi-IN'; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 1;
+  let got = false;
+  rec.onresult = ev=>{
+    let interim = '', fin = '';
+    for(let i = ev.resultIndex; i < ev.results.length; i++){ const r = ev.results[i]; if(r.isFinal) fin += r[0].transcript + ' '; else interim += r[0].transcript; }
+    VB_.interim = interim; if(fin.trim() && !got){ got = true; VB_.interim = ''; vbStopRec_(); vbHeard_(fin.trim()); return; } vbRender_();
+  };
+  rec.onerror = e=>{
+    const c = e && e.error;
+    if(c === 'not-allowed' || c === 'service-not-allowed'){ VB_.hint = S_('Microphone permission is blocked. Allow the microphone, or type the answer below.', 'माइक की अनुमति बंद है। माइक चालू करें, या नीचे टाइप करें।'); VB_.idle = true; }
+    else if(c === 'network'){ VB_.hint = S_('Voice needs internet. Type the answer below.', 'आवाज़ के लिए इंटरनेट चाहिए। नीचे टाइप करें।'); VB_.idle = true; }
+    else if(c === 'audio-capture'){ VB_.hint = S_('No microphone found.', 'माइक नहीं मिला।'); VB_.idle = true; }
+    vbRender_();
+  };
+  rec.onend = ()=>{
+    if(!VB_ || !VB_.on || got || VB_.q !== q || VB_.rec !== rec) return;
+    VB_.listening = false;
+    if(VB_.idle){ vbRender_(); return; }
+    if(++VB_.retry <= 2) setTimeout(()=>{ if(VB_ && VB_.on && VB_.q === q) vbListen_(); }, 200);
+    else { VB_.idle = true; VB_.hint = S_('I did not hear anything. Tap the mic to speak, or type.', 'कुछ सुनाई नहीं दिया। बोलने के लिए माइक दबाएं, या टाइप करें।'); vbRender_(); }
+  };
+  VB_.rec = rec; VB_.idle = false; VB_.hint = '';
+  try{ rec.start(); VB_.listening = true; }catch(e){ VB_.listening = false; }
+  vbRender_();
+}
+function vbAsk_(text, handler, o){
+  if(!VB_ || !VB_.on) return;
+  VB_.q = { text, h:handler, o:o || {} }; VB_.last = VB_.q; VB_.retry = 0; VB_.idle = false; VB_.hint = ''; VB_.interim = '';
+  vbLog_('bot', text); vbRender_(); vbStopRec_();
+  vbSpeak_(text, ()=>vbListen_());
+}
+function vbTell_(text, then){ if(!VB_ || !VB_.on) return; vbLog_('bot', text); VB_.q = null; vbStopRec_(); vbRender_(); vbSpeak_(text, then); }
+function vbLog_(who, text){ VB_.log.push({ who, text }); if(VB_.log.length > 60) VB_.log.shift(); }
+function vbHeard_(text){
+  if(!VB_ || !VB_.on) return;
+  text = String(text || '').trim(); if(!text) return;
+  vbLog_('me', text); VB_.heard = text;
+  const low = ' ' + vbLatin_(text).toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
+  if(/ (cancel|band karo|bandh karo|band kar do|stop|exit|bas karo|rehne do|rahne do|kaiansal|kainsal) /.test(low) || /^\s*(बंद|रुको|रोको|कैंसल|बस)/.test(text)){ vbStop_(true); return; }
+  const q = VB_.q; if(!q){ vbRender_(); return; }
+  if(/ (dobara|dubara|repeat|again|phir se|fir se|dobaara) /.test(low)){ vbRepeat_(); return; }
+  VB_.q = null; vbRender_();
+  try{ q.h(text); }catch(e){ console.error('Voice bill step failed', e); vbTell_(S_('Something went wrong in this step. Please finish the bill by hand.', 'इस स्टेप में दिक्कत आई। कृपया बिल हाथ से पूरा करें।'), ()=>vbStop_(false)); }
+}
+function vbRepeat_(){ const q = VB_ && (VB_.q || VB_.last); if(q) vbAsk_(q.text, q.h, q.o); }
+
+/* ---------- panel ---------- */
+function vbFab_(){
+  const ov = document.getElementById('acctOv'); if(!ov || document.getElementById('vbFab')) return;
+  const b = document.createElement('button'); b.id = 'vbFab'; b.type = 'button';
+  b.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:9400;background:#C62828;color:#fff;border:none;border-radius:28px;padding:12px 18px;font-size:15px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer;';
+  b.innerHTML = '🎤 ' + BT_('Voice Bill', 'वॉइस बिल'); b.onclick = vbStart_; ov.appendChild(b);
+}
+function vbRender_(){
+  if(!VB_ || !VB_.on) return;
+  let p = document.getElementById('vbPanel');
+  if(!p){
+    p = document.createElement('div'); p.id = 'vbPanel';
+    p.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:10100;background:#fff;border:2px solid #C62828;border-radius:16px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.4);max-width:640px;margin:0 auto;font-size:15px;';
+    p.innerHTML = `<div style="display:flex;align-items:center;gap:6px;"><b style="flex:1;color:#C62828;">🎤 <span id="vbTitle"></span></b><button id="vbLang" type="button" class="btn-pill ghost" style="padding:4px 10px;font-size:12px;"></button><button id="vbMute" type="button" class="btn-pill ghost" style="padding:4px 10px;font-size:12px;"></button><button type="button" onclick="vbStop_(true)" style="background:none;border:none;font-size:20px;cursor:pointer;" title="Close">✕</button></div>
+      <div id="vbQ" style="font-size:17px;font-weight:700;margin:6px 0 2px;line-height:1.35;"></div><div id="vbHeard" class="subtle" style="min-height:18px;font-size:13px;"></div><div id="vbHint" style="color:#c0392b;font-size:12px;"></div>
+      <div style="display:flex;gap:6px;align-items:center;margin-top:6px;"><button id="vbMic" type="button" onclick="vbMicTap_()" style="width:48px;height:48px;border-radius:50%;border:none;background:#C62828;color:#fff;font-size:22px;cursor:pointer;flex:none;">🎤</button>
+      <input id="vbIn" placeholder="" style="flex:1;min-width:0;padding:10px;border:1px solid #d7e3ee;border-radius:10px;" onkeydown="if(event.key==='Enter'){vbSend_();}"><button type="button" class="btn-pill" onclick="vbSend_()" style="padding:8px 12px;">➤</button></div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><button type="button" class="btn-pill ghost" style="padding:5px 10px;font-size:12px;" onclick="vbRepeat_()" id="vbRep"></button><button type="button" class="btn-pill ghost" style="padding:5px 10px;font-size:12px;" onclick="vbSkipTap_()" id="vbSkp"></button></div>`;
+    document.body.appendChild(p);
+  }
+  const $ = id=>document.getElementById(id), q = VB_.q || VB_.last;
+  $('vbTitle').textContent = S_('Voice Bill', 'वॉइस बिल');
+  $('vbLang').textContent = VB_.lang === 'en' ? 'हिं' : 'EN'; $('vbLang').onclick = ()=>{ VB_.lang = VB_.lang === 'en' ? 'hi' : 'en'; try{ localStorage.setItem('ssa_vb_lang', VB_.lang); }catch(e){} vbRepeat_(); };
+  $('vbMute').textContent = VB_.mute ? '🔇' : '🔊'; $('vbMute').onclick = ()=>{ VB_.mute = !VB_.mute; try{ speechSynthesis.cancel(); }catch(e){} vbRender_(); };
+  $('vbQ').textContent = q ? q.text : ''; $('vbHeard').textContent = VB_.interim ? '… ' + VB_.interim : (VB_.heard ? '🗣 ' + VB_.heard : '');
+  $('vbHint').textContent = VB_.hint || ''; $('vbIn').placeholder = S_('Type the answer here', 'यहां जवाब टाइप करें');
+  $('vbMic').style.background = VB_.listening ? '#1a7f37' : '#C62828'; $('vbMic').textContent = VB_.listening ? '🎙️' : '🎤';
+  $('vbRep').textContent = '🔁 ' + S_('Repeat', 'दोहराएं'); $('vbSkp').textContent = '⏭ ' + S_('Skip', 'छोड़ें');
+  $('vbSkp').style.display = (VB_.q && VB_.q.o && VB_.q.o.skip) ? '' : 'none';
+  const fab = document.getElementById('vbFab'); if(fab) fab.style.display = 'none';
+}
+function vbMicTap_(){ if(!VB_) return; if(VB_.listening){ vbStopRec_(); vbRender_(); } else { try{ speechSynthesis.cancel(); }catch(e){} VB_.spk++; VB_.retry = 0; VB_.idle = false; if(!VB_.q && VB_.last) VB_.q = VB_.last; vbListen_(); } }
+function vbSend_(){ const i = document.getElementById('vbIn'); if(!i || !i.value.trim()) return; const v = i.value; i.value = ''; vbStopRec_(); try{ speechSynthesis.cancel(); }catch(e){} VB_.spk++; vbHeard_(v); }
+function vbSkipTap_(){ if(VB_ && VB_.q && VB_.q.o && VB_.q.o.skip){ vbStopRec_(); try{ speechSynthesis.cancel(); }catch(e){} VB_.spk++; vbHeard_('skip'); } }
+function vbStop_(say){
+  if(!VB_) return;
+  const was = VB_; VB_.on = false; clearInterval(VB_.watch); clearTimeout(VB_.tmr); vbStopRec_(); try{ speechSynthesis.cancel(); }catch(e){}
+  const p = document.getElementById('vbPanel'); if(p) p.remove();
+  const fab = document.getElementById('vbFab'); if(fab) fab.style.display = '';
+  VB_ = null;
+  if(say){ try{ const u = new SpeechSynthesisUtterance(was.lang === 'en' ? 'Voice bill stopped. You can continue by hand.' : 'वॉइस बिल बंद। आप हाथ से जारी रख सकते हैं।'); u.lang = was.lang === 'en' ? 'en-IN' : 'hi-IN'; speechSynthesis.speak(u); }catch(e){} }
+}
+
+/* ---------- the bill conversation ---------- */
+function vbStart_(){
+  if(!acctDraft_ || !document.getElementById('acctOv')) return;
+  VB_ = { on:true, lang:vbLangPref_(), mute:false, spk:0, log:[], retry:0, q:null, last:null, kind:acctDraft_.kind, items:0 };
+  vbRender_();
+  const k = VB_.kind;
+  vbTell_(S_('Voice bill started. Say "stop" any time to stop.', 'वॉइस बिल शुरू हो गया है। कभी भी रोकना हो तो "बंद करो" बोलिए।'), vbAskDate_);
+}
+function vbSale_(){ return !isPur_(acctDraft_.kind); }
+function vbAskDate_(){
+  vbAsk_(S_('Tell me the bill date. Say "today" for today.', 'बिल की तारीख बताइए। आज की हो तो "आज" बोलिए।'), t=>{
+    const d = vbDate_(t);
+    if(!d){ vbTell_(S_('I did not understand the date. Say for example "today" or "5 April".', 'तारीख समझ नहीं आई। जैसे "आज" या "5 अप्रैल" बोलिए।'), vbAskDate_); return; }
+    acctDraft_.date = d; acctCalc_(); acctForm_();
+    vbTell_(S_('Date ', 'तारीख ') + dmy_(d), vbAfterDate_);
+  });
+}
+function vbAfterDate_(){ const k = acctDraft_.kind; if(k === 'purchase' || !acctDraft_.no) vbAskNo_(); else vbAskParty_(); }
+function vbAskNo_(){
+  vbAsk_(k_() === 'purchase' ? S_("Tell me the supplier's bill number.", 'सप्लायर के बिल का नंबर बताइए।') : S_('Tell me the bill number.', 'बिल का नंबर बताइए।'), t=>{
+    let s = vbLatin_(t).toUpperCase().replace(/\bSLASH\b|\bस्लैश\b/g, '/').replace(/\bDASH\b|\bHYPHEN\b|\bMINUS\b/g, '-');
+    if(!/\d/.test(t) && !/[A-Za-z]/.test(t)){ const n = vbNum_(t); if(n !== null) s = String(n); }
+    s = s.replace(/[^A-Z0-9\/\-]/g, '');
+    if(!/^[A-Za-z0-9\/\-]{1,16}$/.test(s)){ vbTell_(S_('The number can have letters, digits, slash and dash only, up to 16. Please say it again.', 'नंबर में सिर्फ अक्षर, अंक, स्लैश और डैश हो सकते हैं, अधिकतम 16। फिर से बताइए।'), vbAskNo_); return; }
+    acctDraft_.no = s; acctForm_();
+    vbTell_(S_('Number ', 'नंबर ') + s.split('').join(' '), vbAskParty_);
+  });
+}
+const k_ = ()=>acctDraft_.kind;
+function vbAskParty_(){
+  const sale = vbSale_();
+  vbAsk_(sale ? S_('Tell me the party name. Say "cash" for a cash sale.', 'पार्टी का नाम बताइए। कैश बिक्री हो तो "कैश" बोलिए।') : S_('Tell me the supplier name.', 'सप्लायर का नाम बताइए।'), t=>{
+    if(sale && /^(cash|कैश|नकद|नगद)\b/i.test(t.trim())){ acctDraft_.partyName = ''; acctDraft_.partyGstin = ''; acctForm_(); vbTell_(S_('Cash sale.', 'कैश बिक्री।'), vbAfterParty_); return; }
+    const name = vbClean_(t), best = vbBest_(acctParties.map(p=>p.name), name);
+    if(best && best.exact) return vbSetParty_(best.name);
+    if(best && best.sim >= 0.75) return vbAsk_(S_('Do you mean ', 'क्या आप ') + best.name + S_('?', ' कह रहे हैं?'), a=>{ const y = vbYN_(a); if(y === 'yes') vbSetParty_(best.name); else if(y === 'no') vbPartyMissing_(name); else vbAskParty_(); });
+    vbPartyMissing_(name);
+  });
+}
+function vbPartyMissing_(name){
+  vbAsk_(name + S_(' is not saved in the app. A new party has to be created. Do you want to create it?', ' पार्टी ऐप में सेव नहीं है। नई पार्टी बनानी पड़ेगी। क्या आप बनाना चाहते हैं?'), a=>{
+    const y = vbYN_(a);
+    if(y === 'yes') vbCreateParty_(name); else if(y === 'no') vbAskParty_(); else vbPartyMissing_(name);
+  });
+}
+function vbSetParty_(name){
+  acctPickParty_(name);
+  const p = acctParties.find(x=>lc_(x.name) === lc_(name));
+  vbTell_((vbSale_() ? S_('Party ', 'पार्टी ') : S_('Supplier ', 'सप्लायर ')) + name + (p && p.gstin ? S_(', GSTIN saved', ', GSTIN सेव है') : ''), vbAfterParty_);
+}
+function vbAfterParty_(){
+  const d = acctDraft_;
+  if(isPur_(d.kind) && !d.partyState){
+    return vbAsk_(S_('Which state is the supplier in?', 'सप्लायर किस राज्य में है?'), t=>{ const c = vbSame_(t) ? firm_().state : pbiStateCode_(vbLatin_(t)); if(!c) return vbTell_(S_('State not understood.', 'राज्य समझ नहीं आया।'), vbAfterParty_); d.partyState = c; acctCalc_(); acctForm_(); vbTell_(posLabel_(c), vbAfterParty_); });
+  }
+  if(d.kind === 'credit_note' || d.kind === 'debit_note') return vbAsk_(S_('Against which invoice number?', 'किस बिल नंबर के against?'), t=>{ if(!vbSkip_(t)) d.refNo = vbLatin_(t).toUpperCase().replace(/[^A-Z0-9\/\-]/g, '').slice(0, 20); d.refDate = d.refDate || d.date; acctForm_(); vbTell_(S_('Noted.', 'ठीक है।'), ()=>vbAskItem_(true)); }, { skip:true });
+  vbAskItem_(true);
+}
+
+/* ----- items ----- */
+function vbLineIdx_(){ const d = acctDraft_; let i = d.lines.findIndex(l=>!String(l.desc || '').trim()); if(i < 0){ acctAddLine_(); i = d.lines.length - 1; } return i; }
+function vbAskItem_(first){
+  vbAsk_(first ? S_('Tell me the first item name.', 'पहले आइटम का नाम बताइए।') : S_('Tell me the next item name.', 'अगले आइटम का नाम बताइए।'), vbItemHeard_);
+}
+function vbItemHeard_(t){
+  const name = vbClean_(t), best = vbBest_(stockItems.map(i=>i.name), name);
+  if(best && best.exact) return vbSetItem_(stockItems.find(i=>i.name === best.name));
+  if(best && best.sim >= 0.75) return vbAsk_(S_('Do you mean ', 'क्या आप ') + best.name + S_('?', ' कह रहे हैं?'), a=>{ const y = vbYN_(a); if(y === 'yes') vbSetItem_(stockItems.find(i=>i.name === best.name)); else if(y === 'no') vbItemMissing_(name); else vbAskItem_(false); });
+  vbItemMissing_(name);
+}
+function vbItemMissing_(name){
+  vbAsk_(name + S_(' item is not saved in the app. A new item has to be created. Do you want to create it?', ' आइटम ऐप में सेव नहीं है। नया आइटम बनाना पड़ेगा। क्या आप बनाना चाहते हैं?'), a=>{
+    const y = vbYN_(a);
+    if(y === 'yes') vbCreateItem_(name); else if(y === 'no') vbAskItem_(false); else vbItemMissing_(name);
+  });
+}
+function vbSetItem_(it){
+  const i = vbLineIdx_(); VB_.cur = i; acctDraft_.lines[i].desc = it.name; acctApplyItem_(i, it);
+  vbTell_(S_('Item ', 'आइटम ') + it.name, ()=>vbAskQty_(i));
+}
+function vbAskQty_(i){
+  vbAsk_(S_('How much quantity?', 'कितनी क्वांटिटी?'), t=>{
+    const n = vbNum_(t);
+    if(!(n > 0)){ vbTell_(S_('Quantity not understood. Say a number.', 'क्वांटिटी समझ नहीं आई। कोई संख्या बोलिए।'), ()=>vbAskQty_(i)); return; }
+    const u = vbUnit_(t); acctDraft_.lines[i].qty = n; if(u) acctDraft_.lines[i].unit = u; acctCalc_(); acctForm_();
+    vbTell_(S_('Quantity ', 'क्वांटिटी ') + n + ' ' + unitUi_(acctDraft_.lines[i].unit), ()=>vbAskRate_(i));
+  });
+}
+function vbAskRate_(i){
+  const l = acctDraft_.lines[i], has = Number(l.rate) > 0;
+  const setRate = t=>{
+    const n = vbNum_(t);
+    if(n === null || n < 0){ vbTell_(S_('Rate not understood. Say a number.', 'रेट समझ नहीं आया। कोई संख्या बोलिए।'), ()=>vbAskRate_(i)); return; }
+    l.rate = n; acctCalc_(); acctForm_(); vbTell_(S_('Rate ', 'रेट ') + vbMoney_(n) + S_(' rupees', ' रुपये'), ()=>vbAskDisc_(i));
+  };
+  if(has) vbAsk_(S_('Rate is ', 'रेट ') + vbMoney_(l.rate) + S_(' rupees. Is it correct, or say the new rate.', ' रुपये है। सही है, या नया रेट बताइए।'), t=>{ const y = vbYN_(t), n = vbNum_(t); if(y === 'yes' && n === null) vbAskDisc_(i); else if(n !== null) setRate(t); else vbAskRate_(i); });
+  else vbAsk_(S_('What is the rate?', 'रेट कितना है?'), setRate);
+}
+function vbAskDisc_(i){
+  const l = acctDraft_.lines[i];
+  vbAsk_(S_('Discount percent? Say "no" if none.', 'डिस्काउंट कितने प्रतिशत? नहीं हो तो "नहीं" बोलिए।'), t=>{
+    const n = vbNum_(t), y = vbYN_(t);
+    if(n !== null && !(y === 'no' && n === null)){ if(n < 0 || n >= 100){ vbTell_(S_('Discount must be below 100.', 'डिस्काउंट 100 से कम होना चाहिए।'), ()=>vbAskDisc_(i)); return; } l.disc = n || ''; }
+    else if(y === 'no' || vbSkip_(t) || n === 0) l.disc = '';
+    else { vbAskDisc_(i); return; }
+    acctCalc_(); acctForm_(); VB_.items++;
+    const amt = (Number(l.qty) || 0) * (Number(l.rate) || 0) * (1 - (Number(l.disc) || 0) / 100);
+    vbTell_(l.desc + ', ' + l.qty + ' ' + unitUi_(l.unit) + ', ' + S_('amount ', 'रकम ') + vbMoney_(amt) + S_(' rupees', ' रुपये') + (Number(l.gst) ? ', GST ' + l.gst + S_(' percent', ' प्रतिशत') : ''), vbMoreItems_);
+  }, { skip:true });
+}
+function vbMoreItems_(){
+  vbAsk_(S_('Any more items? Say "yes", or say "no" to finish.', 'और कोई आइटम है? "हाँ" बोलिए, या "नहीं" बोलकर खत्म करिए।'), t=>{
+    const y = vbYN_(t);
+    if(y === 'yes') vbAskItem_(false); else if(y === 'no') vbSummary_();
+    else vbItemHeard_(t);            // the person simply said the next item name
+  });
+}
+function vbSummary_(){
+  const d = acctDraft_; d.lines = d.lines.filter(l=>String(l.desc || '').trim()); if(!d.lines.length){ acctAddLine_(); return vbAskItem_(true); }
+  acctCalc_(); acctForm_();
+  const qty = d.lines.reduce((t, l)=>t + (Number(l.qty) || 0), 0);
+  const text = S_('The bill is ready. Total ' + d.lines.length + ' items, total quantity ' + vbMoney_(qty) + ', taxable value ' + vbMoney_(d.taxable) + ' rupees, and bill value ' + vbMoney_(d.total) + ' rupees. Do you want to save the bill?',
+    'बिल तैयार है। कुल ' + d.lines.length + ' आइटम, कुल क्वांटिटी ' + vbMoney_(qty) + ', टैक्सेबल वैल्यू ' + vbMoney_(d.taxable) + ' रुपये, और बिल वैल्यू ' + vbMoney_(d.total) + ' रुपये। क्या आप बिल सेव करना चाहते हैं?');
+  vbAsk_(text, t=>{
+    const y = vbYN_(t);
+    if(y === 'yes') vbSave_(); else if(y === 'no') vbTell_(S_('Bill not saved. You can change it by hand.', 'बिल सेव नहीं किया। आप इसे हाथ से बदल सकते हैं।'), ()=>vbStop_(false)); else vbSummary_();
+  });
+}
+function vbSave_(){
+  acctSaveInvoice_();
+  if(document.getElementById('acctOv')){
+    const m = document.getElementById('acctMsg'), txt = m ? m.textContent.replace(/\s+/g, ' ').trim() : '';
+    return vbTell_(S_('The bill was not saved. ', 'बिल सेव नहीं हुआ। ') + txt, ()=>vbStop_(false));
+  }
+  vbTell_(S_('The bill is saved.', 'बिल सेव हो गया।'), ()=>vbStop_(false));
+}
+
+/* ----- watching a create window: if it is closed without saving, go back to the question ----- */
+function vbWatch_(id, back){
+  clearInterval(VB_.watch);
+  VB_.cdone = false;
+  VB_.watch = setInterval(()=>{
+    if(!VB_ || !VB_.on){ return; }
+    if(!document.getElementById(id) && !VB_.cdone){ clearInterval(VB_.watch); VB_.q = null; vbStopRec_(); vbTell_(S_('The create window was closed. Nothing was created.', 'बनाने की विंडो बंद हो गई। कुछ नहीं बना।'), back); }
+  }, 700);
+}
+
+/* ----- create a new party by voice ----- */
+function vbCreateParty_(guess){
+  ledgerForm_({ name:guess, kind:acctDraft_.kind, after:p=>{ if(!VB_ || !VB_.on) { acctPickParty_(p.name); return; } VB_.cdone = true; clearInterval(VB_.watch); vbSetParty_(p.name); } });
+  vbWatch_('lgOv', vbAskParty_);
+  const D = ()=>lgDraft_, ok = ()=>!!document.getElementById('lgOv');
+  const setName = v=>{ D().name = v; const e = document.getElementById('lgName'); if(e) e.value = v; };
+  vbTell_(S_('The party create window is open.', 'पार्टी बनाने की विंडो खुल गई है।'), ()=>{
+    vbAsk_(S_('Tell me the party name.', 'पार्टी का नाम बताइए।'), function nm(t){
+      if(!ok()) return;
+      const v = vbSame_(t) && guess ? guess : vbClean_(t);
+      if(!v) return vbAsk_(S_('Tell me the party name.', 'पार्टी का नाम बताइए।'), nm);
+      if(acctParties.some(p=>lc_(p.name) === lc_(v))) return vbTell_(v + S_(' already exists. Say another name.', ' पहले से मौजूद है। दूसरा नाम बताइए।'), ()=>vbAsk_(S_('Tell me the party name.', 'पार्टी का नाम बताइए।'), nm));
+      setName(v); lgRender_(); vbTell_(S_('Name ', 'नाम ') + v, askGst);
+    });
+  });
+  let gtry = 0;
+  function askGst(){
+    vbAsk_(S_('Tell me the GSTIN. Say "no" if there is none.', 'GSTIN नंबर बताइए। नहीं हो तो "नहीं" बोलिए।'), function g(t){
+      if(!ok()) return;
+      if(vbYN_(t) === 'no' || vbSkip_(t)){ lgGstin_(''); return vbTell_(S_('No GSTIN.', 'GSTIN नहीं।'), askState); }
+      const v = vbLatin_(t).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if(v.length === 15 && gstinValid_(v)){ lgGstin_(v); return vbTell_(S_('GSTIN ', 'GSTIN ') + v.split('').join(' ') + S_(', state ', ', राज्य ') + (GST_STATES[v.slice(0, 2)] || ''), askAddr); }
+      if(++gtry >= 3){ gtry = 0; return vbTell_(S_('GSTIN could not be understood. Please type it in the window later.', 'GSTIN समझ नहीं आई। बाद में विंडो में टाइप कर दें।'), askState); }
+      vbTell_(S_('That GSTIN is not valid. Say it again, or type it below.', 'यह GSTIN सही नहीं है। फिर से बोलिए, या नीचे टाइप कीजिए।'), askGst);
+    }, { skip:true });
+  }
+  function askState(){
+    if(!ok()) return;
+    vbAsk_(S_('Which state is the party in? Say "same" for your own state.', 'पार्टी किस राज्य में है? अपना ही राज्य हो तो "वही" बोलिए।'), t=>{
+      if(!ok()) return;
+      const c = vbSame_(t) ? firm_().state : pbiStateCode_(vbLatin_(t));
+      if(!c) return vbTell_(S_('State not understood.', 'राज्य समझ नहीं आया।'), askState);
+      D().state = c; lgRender_(); vbTell_(S_('State ', 'राज्य ') + (GST_STATES[c] || c), askAddr);
+    });
+  }
+  function askAddr(){
+    if(!ok()) return;
+    vbAsk_(S_('Tell me the address. Say "skip" to leave it.', 'पता बताइए। छोड़ना हो तो "स्किप" बोलिए।'), t=>{
+      if(!ok()) return;
+      if(!vbSkip_(t) && vbYN_(t) !== 'no'){ D().addr = vbLatin_(t).trim(); lgRender_(); return vbTell_(S_('Address noted.', 'पता भर दिया।'), askMobile); }
+      askMobile();
+    }, { skip:true });
+  }
+  function askMobile(){
+    if(!ok()) return;
+    vbAsk_(S_('Tell me the WhatsApp mobile number. Say "skip" to leave it.', 'WhatsApp मोबाइल नंबर बताइए। छोड़ना हो तो "स्किप" बोलिए।'), t=>{
+      if(!ok()) return;
+      if(vbSkip_(t) || vbYN_(t) === 'no') return askSave();
+      const dg = t.replace(/[०-९]/g, c=>'०१२३४५६७८९'.indexOf(c)).replace(/\D/g, '').slice(-10);
+      if(dg.length !== 10) return vbTell_(S_('The number must be 10 digits.', 'नंबर 10 अंकों का होना चाहिए।'), askMobile);
+      D().whatsapp = dg; lgRender_(); vbTell_(S_('Mobile ', 'मोबाइल ') + dg.split('').join(' '), askSave);
+    }, { skip:true });
+  }
+  function askSave(){
+    if(!ok()) return;
+    const d = D();
+    vbAsk_(S_('Party ' + d.name + (d.gstin ? ', GSTIN ' + d.gstin : '') + '. Shall I save this party?', 'पार्टी ' + d.name + (d.gstin ? ', GSTIN ' + d.gstin : '') + '। क्या मैं इस पार्टी को सेव कर दूं?'), t=>{
+      const y = vbYN_(t); if(!ok()) return;
+      if(y === 'yes'){ lgSave_(); if(ok()){ const m = document.getElementById('lgMsg'); vbTell_(S_('Could not save: ', 'सेव नहीं हुआ: ') + (m ? m.textContent.replace(/\s+/g, ' ').trim() : '') + S_('. Please correct it in the window.', '। कृपया विंडो में ठीक करें।'), ()=>{ VB_.q = null; vbRender_(); }); } }
+      else if(y === 'no'){ clearInterval(VB_.watch); const o = document.getElementById('lgOv'); if(o) o.remove(); lgAfter_ = null; vbTell_(S_('Party not created.', 'पार्टी नहीं बनाई।'), vbAskParty_); }
+      else askSave();
+    });
+  }
+}
+
+/* ----- create a new stock item by voice ----- */
+function vbCreateItem_(guess){
+  const i = vbLineIdx_();
+  stockForm_(null, it=>{ if(!VB_ || !VB_.on){ acctApplyItem_(i, it); return; } VB_.cdone = true; clearInterval(VB_.watch); vbSetItem_(it); }, guess);
+  vbWatch_('stockOv', ()=>vbAskItem_(false));
+  const ok = ()=>!!document.getElementById('stockOv'), el = id=>document.getElementById(id);
+  const purchase = isPur_(acctDraft_.kind);
+  vbTell_(S_('The item create window is open.', 'आइटम बनाने की विंडो खुल गई है।'), ()=>{
+    vbAsk_(S_('Tell me the item name.', 'आइटम का नाम बताइए।'), function nm(t){
+      if(!ok()) return;
+      const v = vbSame_(t) && guess ? guess : vbClean_(t);
+      if(!v) return vbAsk_(S_('Tell me the item name.', 'आइटम का नाम बताइए।'), nm);
+      if(stockItems.some(x=>lc_(x.name) === lc_(v))) return vbTell_(v + S_(' already exists. Say another name.', ' पहले से मौजूद है। दूसरा नाम बताइए।'), ()=>vbAsk_(S_('Tell me the item name.', 'आइटम का नाम बताइए।'), nm));
+      el('sfName').value = v; vbTell_(S_('Name ', 'नाम ') + v, askUnit);
+    });
+  });
+  function askUnit(){
+    if(!ok()) return;
+    vbAsk_(S_('Which unit? For example pieces, box, kilo, meter, set.', 'यूनिट कौन सी है? जैसे पीस, बॉक्स, किलो, मीटर, सेट।'), t=>{
+      if(!ok()) return;
+      const u = vbUnit_(t), sel = el('sfUnit');
+      if(!u || !sel || !Array.from(sel.options).some(o=>o.value === u)) return vbTell_(S_('Unit not understood, or it is not switched on in your units.', 'यूनिट समझ नहीं आई, या आपकी यूनिट सूची में चालू नहीं है।'), askUnit);
+      sel.value = u; if(typeof stockAltRefresh_ === 'function') stockAltRefresh_();
+      vbTell_(S_('Unit ', 'यूनिट ') + unitUi_(u), askHsn);
+    });
+  }
+  function askHsn(){
+    if(!ok()) return;
+    vbAsk_(S_('Tell me the HSN code. Say "skip" to leave it.', 'HSN कोड बताइए। छोड़ना हो तो "स्किप" बोलिए।'), t=>{
+      if(!ok()) return;
+      if(!vbSkip_(t) && vbYN_(t) !== 'no'){
+        const dg = t.replace(/[०-९]/g, c=>'०१२३४५६७८९'.indexOf(c)).replace(/\D/g, '');
+        if(!/^\d{2,8}$/.test(dg)) return vbTell_(S_('HSN must be 2 to 8 digits.', 'HSN 2 से 8 अंकों का होना चाहिए।'), askHsn);
+        el('sfHsn').value = dg; return vbTell_('HSN ' + dg.split('').join(' '), askGst);
+      }
+      askGst();
+    }, { skip:true });
+  }
+  function askGst(){
+    if(!ok()) return;
+    vbAsk_(S_('How much GST percent?', 'GST कितने प्रतिशत?'), t=>{
+      if(!ok()) return;
+      const n = vbNum_(t), sel = el('sfGst');
+      if(n === null || !Array.from(sel.options).some(o=>Number(o.value) === n)) return vbTell_(S_('GST can be ' + GST_RATES.join(', ') + ' percent.', 'GST ' + GST_RATES.join(', ') + ' प्रतिशत में से कोई हो सकता है।'), askGst);
+      sel.value = String(n); vbTell_('GST ' + n + S_(' percent', ' प्रतिशत'), askRate);
+    });
+  }
+  function askRate(){
+    if(!ok()) return;
+    vbAsk_(purchase ? S_('What is the purchase rate?', 'खरीद का रेट कितना है?') : S_('What is the sale rate?', 'बिक्री का रेट कितना है?'), t=>{
+      if(!ok()) return;
+      const n = vbNum_(t); if(n === null || n < 0) return vbTell_(S_('Rate not understood.', 'रेट समझ नहीं आया।'), askRate);
+      if(purchase){ el('sfPur').value = n; stockRate_('pur'); } else { el('sfSale').value = n; stockRate_('sale'); }
+      vbTell_(S_('Rate ', 'रेट ') + vbMoney_(n) + S_(' rupees', ' रुपये'), askSave);
+    });
+  }
+  function askSave(){
+    if(!ok()) return;
+    vbAsk_(S_('Item ' + el('sfName').value + ', GST ' + el('sfGst').value + ' percent. Shall I save this item?', 'आइटम ' + el('sfName').value + ', GST ' + el('sfGst').value + ' प्रतिशत। क्या मैं इस आइटम को सेव कर दूं?'), t=>{
+      const y = vbYN_(t); if(!ok()) return;
+      if(y === 'yes'){ stockSaveItem_(); if(ok()){ const m = el('sfMsg'); vbTell_(S_('Could not save: ', 'सेव नहीं हुआ: ') + (m ? m.textContent.replace(/\s+/g, ' ').trim() : '') + S_('. Please correct it in the window.', '। कृपया विंडो में ठीक करें।'), ()=>{ VB_.q = null; vbRender_(); }); } }
+      else if(y === 'no'){ clearInterval(VB_.watch); const o = el('stockOv'); if(o) o.remove(); stockAfter_ = null; vbTell_(S_('Item not created.', 'आइटम नहीं बनाया।'), ()=>vbAskItem_(false)); }
+      else askSave();
+    });
+  }
+}
+
+/* put the 🎤 button into every new bill form */
+(function(){
+  const orig = acctOpen_;
+  acctOpen_ = function(kind, id, pre){ const r = orig.apply(this, arguments); try{ if(!id) vbFab_(); if(!id && kind === 'purchase') pbiFab_(); }catch(e){} return r; };
+})();
+/* purchase form: "Import Purchase Bills" button (Purchase Entry opens this form directly, not the register) */
+function pbiFab_(){
+  const ov = document.getElementById('acctOv'); if(!ov || document.getElementById('pbiFab')) return;
+  const b = document.createElement('button'); b.id = 'pbiFab'; b.type = 'button';
+  b.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:9400;background:#0288D1;color:#fff;border:none;border-radius:28px;padding:12px 16px;font-size:14px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer;';
+  b.innerHTML = '📥 ' + BT_('Import Bills', 'बिल इम्पोर्ट'); b.onclick = ()=>{ const ov2 = document.getElementById('acctOv'); if(ov2) ov2.remove(); pbiOpen_(); };
+  ov.appendChild(b);
+}
+
 </script>
 </body>
 </html>
