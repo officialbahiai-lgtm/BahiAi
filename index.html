@@ -7177,6 +7177,7 @@ function renderDashboard(main){
   const trendRows = cur.ord;
   main.innerHTML = `
     <div class="dash-bar">${canAccessTab('acctHub') ? `<button class="btn-pill ghost" id="proBtn" style="margin-right:auto;" onclick="proToggle_()">${(window.proIsOn_ && proIsOn_()) ? '🟢 Use Easy Accounting' : '🏛️ Use Professional Accounting'}</button>` : ''}<span>Last sync: ${lastSync}</span>${isOwnerUser_() ? '<button class="btn-pill alt" onclick="openBizProfile()">🏢 Alter Company</button>' : ''}<button class="btn-pill" onclick="dashRefresh_()">⟳ Refresh</button></div>
+    ${typeof dsBarHtml_ === 'function' ? dsBarHtml_() : ''}
     <div class="dash-hero">
       <div class="dash-head"><h2>Business Overview</h2>
         <select class="pill-select" onchange="dashPeriod=this.value;render()">${DASH_PERIODS.map(p=>`<option value="${p[0]}" ${p[0] === dashPeriod ? 'selected' : ''}>${p[1]}</option>`).join('')}</select></div>
@@ -12213,7 +12214,7 @@ function pbiSnap_(p){ if(isNaN(p)) return NaN; let best = null; PBI_SLABS_.forEa
 let PBI_ = null;
 function pbiOpen_(){
   if(!firm_().ok) return alert(BT_('First set your GST details (Sale / Purchase page).', 'पहले GST जानकारी भरें (Sale / Purchase पेज)।'));
-  PBI_ = { step:1, prof:null, file:'', sheets:null, sheet:'', hdr:1, rows:[], headers:[], map:{}, opt:{ defGst:'', altUnit:'box', stateDef:'' }, bills:[], sel:{}, note:'', busy:false };
+  PBI_ = { step:1, src:'', fixed:{}, prof:null, file:'', sheets:null, sheet:'', hdr:1, rows:[], headers:[], map:{}, opt:{ defGst:'', altUnit:'box', stateDef:'' }, bills:[], sel:{}, note:'', busy:false };
   const ex = document.getElementById('pbiOv'); if(ex) ex.remove();
   const ov = document.createElement('div'); ov.id = 'pbiOv'; ov.className = 'modal-ov'; ov.style.zIndex = 9400;
   ov.innerHTML = '<div class="modal-sheet" style="max-width:1000px;max-height:94vh;"><div class="voice-head"><b>📥 ' + BT_('Purchase Bill Import', 'परचेज बिल इम्पोर्ट') + '</b><button class="voice-x" onclick="pbiClose_()">✕</button></div><div id="pbiBody"></div></div>';
@@ -12238,12 +12239,27 @@ function pbiStep1_(){
     ${PBI_PROFILES_.map(p=>`<button class="btn-pill ${P.prof === p.id ? '' : 'ghost'}" style="text-align:left;white-space:normal;padding:10px 12px;border-radius:12px;" onclick="pbiPickProf_('${p.id}')"><b>${p.ico} ${escapeHtml(p.name)}</b><br><small style="opacity:.8;">${escapeHtml(p.note)}</small></button>`).join('')}</div>
     ${cur ? `<div style="margin-top:14px;padding:10px;border:1px solid #d7e3ee;border-radius:10px;"><b>${escapeHtml(cur.name)}</b>
       <div class="subtle" style="margin:4px 0 8px;">${cur.other ? BT_('Choose the Excel / CSV file. On the next screen you pick the column for every field, from the first column onwards.', 'Excel / CSV फाइल चुनें। अगली स्क्रीन पर आप पहले कॉलम से हर फील्ड के लिए कॉलम चुनेंगे।') : BT_('Choose the Excel / CSV file. Columns are matched automatically and shown to you before importing.', 'Excel / CSV फाइल चुनें। कॉलम अपने आप मिलेंगे और इम्पोर्ट से पहले आपको दिखेंगे।')}</div>
-      <button class="primary" style="width:auto;padding:10px 16px;" onclick="document.getElementById('pbiFile').click()">📂 ${BT_('Choose file (.xlsx / .xls / .csv)', 'फाइल चुनें (.xlsx / .xls / .csv)')}</button>
-      <input type="file" id="pbiFile" accept=".xlsx,.xls,.csv,.tsv,.txt" style="display:none" onchange="pbiLoad_(this.files[0]);this.value=''"></div>` : ''}
+      <button class="primary" style="width:auto;padding:10px 16px;" onclick="document.getElementById('pbiFile').click()">📂 ${BT_('Choose file (Excel / CSV / PDF / photo)', 'फाइल चुनें (Excel / CSV / PDF / फोटो)')}</button>
+      <button class="btn-pill ghost" style="margin-left:6px;" onclick="document.getElementById('pbiCam').click()">📷 ${BT_('Take photo of bill', 'बिल की फोटो लें')}</button>
+      <input type="file" id="pbiFile" accept=".xlsx,.xls,.csv,.tsv,.txt,.pdf,image/*" style="display:none" onchange="pbiLoad_(this.files[0]);this.value=''">
+      <input type="file" id="pbiCam" accept="image/*" capture="environment" style="display:none" onchange="pbiLoad_(this.files[0]);this.value=''">
+      <div class="subtle" style="margin-top:8px;font-size:12px;">${BT_('PDF / photo: one file = one bill. Text PDFs are read directly; photos and scanned PDFs are read by OCR (needs internet the first time). Keep the photo straight, sharp and well lit.', 'PDF / फोटो: एक फाइल = एक बिल। टेक्स्ट वाली PDF सीधे पढ़ी जाती है; फोटो और स्कैन PDF OCR से पढ़ी जाती है (पहली बार इंटरनेट चाहिए)। फोटो सीधी, साफ और रोशनी में लें।')}</div></div>` : ''}
     <div id="pbiMsg" style="margin-top:10px;">${P.note ? `<div class="msg err">${P.note}</div>` : ''}</div>`;
 }
 async function pbiLoad_(file){
   if(!file) return;
+  const isDoc = /\.(pdf|png|jpe?g|webp|bmp|gif|heic|heif)$/i.test(file.name) || /^image\//.test(file.type) || file.type === 'application/pdf';
+  if(isDoc){
+    PBI_.note = ''; const say = m=>{ const e = document.getElementById('pbiMsg'); if(e) e.innerHTML = '<div class="msg info">' + m + '</div>'; };
+    say(BT_('Reading file…', 'फाइल पढ़ रहे हैं…'));
+    try{
+      const d = await pbiReadDoc_(file, say);
+      PBI_.file = file.name; PBI_.src = d.ocr ? 'ocr' : 'pdf'; PBI_.fixed = d.fixed || {};
+      PBI_.sheets = { Bill:{ rows:d.rows, hdr:d.hdr, score:5 } }; pbiUseSheet_('Bill'); PBI_.step = 2; pbiRender_();
+    }catch(e){ console.error(e); PBI_.note = BT_('Could not read this file: ', 'यह फाइल नहीं पढ़ी जा सकी: ') + escapeHtml(String((e && e.message) || e)) + ' ' + BT_('(PDF / photo reading needs internet to load its reader.)', '(PDF / फोटो पढ़ने के लिए इंटरनेट चाहिए।)'); pbiRender_(); }
+    return;
+  }
+  PBI_.src = ''; PBI_.fixed = {};
   if(!window.XLSX){ PBI_.note = BT_('Excel reader is not loaded yet (needs internet once). Please try again.', 'Excel रीडर लोड नहीं हुआ (एक बार इंटरनेट चाहिए)। फिर कोशिश करें।'); return pbiRender_(); }
   PBI_.note = ''; const msg = document.getElementById('pbiMsg'); if(msg) msg.innerHTML = '<div class="msg info">' + BT_('Reading file…', 'फाइल पढ़ रहे हैं…') + '</div>';
   try{
@@ -12329,10 +12345,11 @@ function pbiFixAmbiguous_(){        // a bare "Discount" or "GST" column: decide
 function pbiSetMap_(k, v){ if(v === '') delete PBI_.map[k]; else PBI_.map[k] = Number(v); PBI_.mapSrc = 'manual'; pbiRender_(); }
 function pbiSetHdr_(v){ const n = Math.max(0, Math.min(PBI_.rows.length, parseInt(v, 10) || 0)); PBI_.hdr = n; pbiHeaders_(); if(!n){ PBI_.headers = PBI_.headers.map(()=>''); } PBI_.map = pbiAutoMap_(PBI_.headers, pbiProf_()); pbiFixAmbiguous_(); PBI_.mapSrc = 'auto'; pbiRender_(); }
 function pbiSetSheet_(n){ pbiUseSheet_(n); pbiRender_(); }
+function pbiFix_(k, v){ const F = PBI_.fixed = PBI_.fixed || {}; v = String(v || '').trim(); if(k === 'gstin'){ v = v.toUpperCase().replace(/[^0-9A-Z]/g, ''); F.state = v.length >= 2 ? v.slice(0, 2) : ''; } F[k] = v; pbiRender_(); }
 function pbiSetOpt_(k, v){ PBI_.opt[k] = v; }
 function pbiBack_(){ PBI_.step = Math.max(1, PBI_.step - 1); if(PBI_.step === 1){ PBI_.sheets = null; } pbiRender_(); }
 function pbiMissing_(){
-  const m = PBI_.map, miss = [], has = k=>m[k] !== undefined && m[k] !== '';
+  const m = PBI_.map, miss = [], fx = PBI_.fixed || {}, has = k=>(m[k] !== undefined && m[k] !== '') || !!fx[k];
   ['billNo', 'date', 'party'].forEach(k=>{ if(!has(k)) miss.push(PBI_FIELDS_.find(f=>f.k === k)); });
   if(!has('item') && !has('desc')) miss.push(PBI_FIELDS_.find(f=>f.k === 'item'));
   if(!has('qty') && !has('altQty')) miss.push(PBI_FIELDS_.find(f=>f.k === 'qty'));
@@ -12355,6 +12372,10 @@ function pbiStep2_(){
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
       ${sheetNames.length > 1 ? `<label>${BT_('Sheet', 'शीट')} <select onchange="pbiSetSheet_(this.value)">${sheetNames.map(n=>`<option ${n === P.sheet ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select></label>` : ''}
       <label>${BT_('Heading row no.', 'हेडिंग वाली लाइन नं.')} <input type="number" min="0" value="${P.hdr}" style="width:70px;" onchange="pbiSetHdr_(this.value)"></label><span class="subtle" style="font-size:12px;">${BT_('(0 = file has no heading row; columns are then shown as A, B, C…)', '(0 = फाइल में हेडिंग नहीं; तब कॉलम A, B, C… दिखेंगे)')}</span></div>
+    ${P.src ? `<div style="border:1px solid #d7e3ee;border-radius:10px;padding:10px;margin:8px 0;"><b>${BT_('Bill details (read from the top of the ' + (P.src === 'ocr' ? 'photo' : 'PDF') + ' - please check)', 'बिल की जानकारी (' + (P.src === 'ocr' ? 'फोटो' : 'PDF') + ' के ऊपर से पढ़ी - जांच लें)')}</b>
+      ${P.src === 'ocr' ? `<div class="msg info" style="margin:6px 0;">${BT_('Read by OCR: letters and numbers can be misread. Every amount is cross-checked in the next step.', 'OCR से पढ़ा गया: अक्षर / अंक गलत पढ़े जा सकते हैं। अगले स्टेप में हर रकम का मिलान होगा।')}</div>` : ''}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:6px;">
+      ${[['billNo', BT_('Bill / Invoice no.', 'बिल / इनवॉइस नं.')], ['date', BT_('Bill date (dd-mm-yyyy)', 'बिल की तारीख (dd-mm-yyyy)')], ['party', BT_('Supplier name', 'सप्लायर का नाम')], ['gstin', BT_('Supplier GSTIN', 'सप्लायर GSTIN')]].map(x=>`<label>${x[1]}<input value="${escapeHtml((P.fixed || {})[x[0]] || '')}" style="width:100%;${x[0] === 'gstin' ? 'text-transform:uppercase;' : ''}" onchange="pbiFix_('${x[0]}',this.value)"></label>`).join('')}</div></div>` : ''}
     <details ${prof.other || miss.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:700;">${BT_('Column for each field', 'हर फील्ड का कॉलम')}</summary>
       <div style="overflow-x:auto;"><table class="acct-tbl" style="margin-top:6px;"><thead><tr><th>${BT_('Field', 'फील्ड')}</th><th>${BT_('Column in your file', 'आपकी फाइल का कॉलम')}</th><th>${BT_('Sample values', 'नमूना')}</th></tr></thead><tbody>
       ${sec('b', BT_('Bill details (once per bill)', 'बिल की जानकारी (हर बिल में एक बार)'))}${sec('l', BT_('Item lines', 'आइटम लाइनें'))}</tbody></table></div></details>
@@ -12370,14 +12391,14 @@ function pbiStep2_(){
 function pbiBuild_(){
   const P = PBI_, m = P.map, f = firm_(), prof = pbiProf_();
   const has = k=>m[k] !== undefined && m[k] !== '';
-  const cell = (r, k)=>has(k) ? r[m[k]] : '';
+  const fx = P.fixed || {}, cell = (r, k)=>has(k) ? r[m[k]] : (fx[k] || '');
   const hier = has('party') && has('item') && m.party === m.item;
   const itemByName = new Map(); stockItems.forEach(i=>itemByName.set(lc_(i.name), i));
   const draftItems = new Map(); P.drafts = draftItems;
   const partyByName = new Map(), partyByGstin = new Map(); acctParties.forEach(p=>{ partyByName.set(lc_(p.name), p); if(p.gstin) partyByGstin.set(String(p.gstin).toUpperCase(), p); });
   const gpScale = (()=>{ if(!has('gstPct')) return 1; const v = pbiColVals_(m.gstPct).map(pbiNum_).filter(x=>!isNaN(x)); const set = [0, 0.0025, 0.01, 0.015, 0.03, 0.05, 0.12, 0.18, 0.28, 0.4]; return v.length && v.some(x=>x > 0) && v.every(x=>set.some(s=>Math.abs(s - x) < 1e-9)) ? 100 : 1; })();
   const taxMapped = ['gstAmt', 'cgst', 'sgst', 'igst'].some(has);
-  const bills = [], byKey = new Map(); let cur = null, ignored = 0, lastNo = '', lastParty = '';
+  const bills = [], byKey = new Map(); let stopped = false, cur = null, ignored = 0, lastNo = '', lastParty = '';
   const startBill = (no, party, row)=>{
     const key = lc_(no) + '|' + lc_(party);
     let b = byKey.get(key);
@@ -12393,8 +12414,15 @@ function pbiBuild_(){
   data.forEach((r, ri)=>{
     const rowNo = P.hdr + ri + 1;
     if(!r.some(c=>c !== '' && c != null)) return;
+    if(stopped) return;
     const txt = [cell(r, 'billNo'), cell(r, 'party'), cell(r, 'item')].map(pbiStr_).join(' ');
     if(/^\s*(grand\s*total|sub\s*total|total)\b/i.test(pbiStr_(cell(r, 'party')) || pbiStr_(cell(r, 'item')) || pbiStr_(cell(r, 'billNo')) || '') ) return;
+    if(P.src){      // PDF / photo: only rows with a quantity are item lines; stop at the Total row
+      const first = [cell(r, 'item'), cell(r, 'desc'), r[0]].map(pbiStr_).join(' ');
+      if(/^\s*(grand\s*)?total\b|amount\s+in\s+words|bank\s+details|terms\s*(&|and)/i.test(first.trim()) && cur && cur.lines.length){ stopped = true; return; }
+      const q = has('qty') ? pbiNum_(cell(r, 'qty')) : NaN, a2 = has('altQty') ? pbiNum_(cell(r, 'altQty')) : NaN;
+      if(isNaN(q) && isNaN(a2)){ ignored++; return; }
+    }
     if(hier){
       const isHead = pbiDate_(cell(r, 'date')) !== '';
       if(isHead){ const party = pbiStr_(cell(r, 'party')); cur = startBill(pbiStr_(cell(r, 'billNo')), party, r); absorb(cur, r); return; }
@@ -12593,6 +12621,147 @@ function pbiImport_(){
   pbiClose_(); acctView = 'purchases'; acctMonth = ''; acctQuery = ''; render();
   try{ if(typeof toast === 'function') toast(msg); else alert(msg); }catch(e){ alert(msg); }
   try{ gstChkRefresh_(); }catch(e){}
+}
+
+/* =====================================================================================
+   PURCHASE BILL IMPORT - PDF and PHOTO input (no AI)
+   A PDF with a text layer is read with pdf.js; a scanned PDF or a photo is read with the OCR the app
+   already uses for catalogue photos (Tesseract). Both give "words with positions". The words are put
+   back into rows and columns by their positions, and from there the normal import steps take over:
+   the person checks the column match, then every bill is re-calculated and cross-checked.
+   One PDF / photo is treated as ONE bill; bill no., date, supplier and GSTIN are read from the
+   top of the page and shown for the person to confirm.
+   ===================================================================================== */
+const PBI_PDFJS_ = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function pbiAliasSet_(prof){
+  const all = new Set(); Object.keys(PBI_ALIAS_).forEach(k=>PBI_ALIAS_[k].forEach(a=>all.add(a)));
+  if(prof) Object.keys(prof.alias || {}).forEach(k=>prof.alias[k].forEach(a=>all.add(a)));
+  return all;
+}
+function pbiRowScore_(r, set){ let n = 0; (r || []).forEach(c=>{ if(c !== '' && typeof c !== 'number' && set.has(pbiNorm_(c))) n++; }); return n; }
+
+/* words [{t,x0,x1,y0,y1}] -> {rows:[[cell...]], lines:[text...]} */
+function pbiWordsToRows_(words){
+  words = words.filter(w=>w && String(w.t).trim() && isFinite(w.x0) && isFinite(w.y0));
+  if(!words.length) return { rows:[], lines:[] };
+  const hs = words.map(w=>w.y1 - w.y0).filter(h=>h > 0).sort((a, b)=>a - b), mh = hs[Math.floor(hs.length / 2)] || 10;
+  words.sort((a, b)=>((a.y0 + a.y1) - (b.y0 + b.y1)) || (a.x0 - b.x0));
+  const lines = [];
+  words.forEach(w=>{
+    const yc = (w.y0 + w.y1) / 2, L = lines[lines.length - 1];
+    if(L && Math.abs(yc - L.yc) <= mh * 0.6){ L.w.push(w); L.yc = (L.yc * (L.w.length - 1) + yc) / L.w.length; } else lines.push({ yc, w:[w] });
+  });
+  lines.forEach(L=>{
+    L.w.sort((a, b)=>a.x0 - b.x0); L.cells = [];
+    L.w.forEach(w=>{ const c = L.cells[L.cells.length - 1], t = String(w.t).trim(); if(c && w.x0 - c.x1 <= mh * 0.7){ c.t += ' ' + t; c.x1 = Math.max(c.x1, w.x1); } else L.cells.push({ t, x0:w.x0, x1:w.x1 }); });
+  });
+  // column positions: x ranges that many table-like lines have text in
+  const cnt = lines.filter(L=>L.cells.length >= 3).map(L=>L.cells.length).sort((p, q)=>p - q), ref = cnt.length ? cnt[Math.floor((cnt.length - 1) * 0.75)] : 3;
+  const tbl = lines.filter(L=>L.cells.length >= Math.max(3, Math.ceil(ref * 0.7)));
+  let cols = [];
+  if(tbl.length){
+    const minX = Math.min(...tbl.map(L=>L.cells[0].x0)), maxX = Math.max(...tbl.map(L=>L.cells[L.cells.length - 1].x1)), step = Math.max(1, mh / 6), nb = Math.ceil((maxX - minX) / step) + 2, cov = new Array(nb).fill(0);
+    tbl.forEach(L=>L.cells.forEach(c=>{ for(let b = Math.floor((c.x0 - minX) / step); b <= Math.floor((c.x1 - minX) / step); b++) if(b >= 0 && b < nb) cov[b]++; }));
+    const thr = Math.max(1, tbl.length * 0.12); let run = null;
+    for(let b = 0; b <= nb; b++){
+      if(b < nb && cov[b] >= thr){ if(!run) run = [b, b]; else run[1] = b; }
+      else if(run){ cols.push([minX + run[0] * step, minX + (run[1] + 1) * step]); run = null; }
+    }
+    const merged = []; cols.forEach(c=>{ const m = merged[merged.length - 1]; if(m && c[0] - m[1] < mh * 0.4) m[1] = c[1]; else merged.push(c.slice()); }); cols = merged;
+  }
+  if(!cols.length) cols = [[0, Math.max(...words.map(w=>w.x1))]];
+  const colOf = c=>{
+    let best = 0, bo = -1e9;
+    cols.forEach((k, i)=>{ const ov = Math.min(c.x1, k[1]) - Math.max(c.x0, k[0]); const score = ov > 0 ? ov : -Math.abs((c.x0 + c.x1) / 2 - (k[0] + k[1]) / 2) - 1e6; if(score > bo){ bo = score; best = i; } });
+    return best;
+  };
+  const rows = lines.map(L=>{ const r = new Array(cols.length).fill(''); L.cells.forEach(c=>{ const i = colOf(c); r[i] = r[i] ? r[i] + ' ' + c.t : c.t; }); return r; });
+  return { rows, lines:lines.map(L=>L.cells.map(c=>c.t).join('  ')) };
+}
+/* tidy rows: join a two-line heading, and join wrapped item-name lines to the row above */
+function pbiTidyGrid_(rows, prof){
+  const set = pbiAliasSet_(prof); let h = -1, best = 0;
+  rows.slice(0, 60).forEach((r, i)=>{ const s = pbiRowScore_(r, set); if(s > best){ best = s; h = i; } });
+  if(h < 0 || best < 2) return { rows, hdr:-1 };
+  const nx = rows[h + 1];
+  if(nx && nx.some(c=>c !== '') && !nx.some(c=>/\d/.test(c))){
+    const m = rows[h].map((c, i)=>(c + ' ' + (nx[i] || '')).trim());
+    if(pbiRowScore_(m, set) > best){ rows = rows.slice(0, h).concat([m], rows.slice(h + 2)); best = pbiRowScore_(m, set); }
+  }
+  const out = rows.slice(0, h + 1);
+  for(let i = h + 1; i < rows.length; i++){
+    const r = rows[i], filled = r.map((c, j)=>c !== '' ? j : -1).filter(j=>j >= 0), prev = out[out.length - 1];
+    if(filled.length === 1 && i > h + 1 && prev && prev.filter(c=>c !== '').length >= 3 && prev[filled[0]] && !/^[\d.,\s]+$/.test(r[filled[0]])){ prev[filled[0]] = prev[filled[0]] + ' ' + r[filled[0]]; continue; }
+    out.push(r.slice());
+  }
+  return { rows:out, hdr:h };
+}
+/* bill no., date, supplier and GSTIN from the text lines of the page */
+function pbiDetectFixed_(lines, hdrAt){
+  const text = lines.join('\n'), top = lines.slice(0, hdrAt > 0 ? hdrAt : 14), own = String((firm_() || {}).gstin || '').toUpperCase();
+  const out = { billNo:'', date:'', party:'', gstin:'', state:'' };
+  const gs = (text.toUpperCase().replace(/[\s]/g, ' ').match(/\b\d{2}\s?[A-Z]{5}\s?\d{4}\s?[A-Z]\s?[1-9A-Z]\s?Z\s?[0-9A-Z]\b/g) || []).map(x=>x.replace(/\s/g, ''));
+  out.gstin = gs.find(g=>g !== own && gstinValid_(g)) || gs.find(g=>g !== own) || '';
+  if(out.gstin) out.state = out.gstin.slice(0, 2);
+  let m = text.match(/(?:invoice|inv|bill|voucher)\s*(?:no|number|num|#)\b\.?\s*[:\-#]?\s*([A-Za-z0-9][A-Za-z0-9\/\-]{0,19})/i);
+  if(m && !/^(date|dt|of|no)$/i.test(m[1])) out.billNo = m[1].toUpperCase();
+  m = text.match(/(?:invoice|bill|inv)?\s*date\s*[:\-]?\s*(\d{1,2}\s*[\/\-.]\s*\d{1,2}\s*[\/\-.]\s*\d{2,4}|\d{1,2}[\-\s]+[A-Za-z]{3,9}[\-\s,]+\d{2,4})/i) || text.match(/(\d{1,2}\s*[\/\-.]\s*\d{1,2}\s*[\/\-.]\s*\d{2,4})/);
+  if(m) out.date = m[1].replace(/\s+/g, '');
+  const bad = /invoice|tax|gstin|gst no|original|duplicate|triplicate|e-?way|page|phone|mobile|email|e-mail|address|bill to|ship|buyer|consignee|date|state|code|irn|ack|^[\d\W]+$/i;
+  const lead = l=>{ const p = l.split('  '); let o = p[0].trim(); for(let i = 1; i < p.length && !/[:\d]/.test(p[i]) && p[i].trim().length > 1; i++) o += ' ' + p[i].trim(); return o; };
+  const nm = top.map(lead).find(l=>/[A-Za-z]{3}/.test(l) && !bad.test(l));
+  if(nm) out.party = nm.replace(/\s+/g, ' ').slice(0, 100);
+  return out;
+}
+function pbiLib_(){
+  if(window.pdfjsLib) return Promise.resolve();
+  return loadScriptOnce_(PBI_PDFJS_ + 'pdf.min.js').then(()=>{ window.pdfjsLib.GlobalWorkerOptions.workerSrc = PBI_PDFJS_ + 'pdf.worker.min.js'; });
+}
+async function pbiPrepCanvas_(src, maxSide){
+  const cv = (src instanceof HTMLCanvasElement) ? src : await catCanvas_(src, maxSide || 2400);
+  let c = cv;
+  if(Math.max(c.width, c.height) < 1500){ const k = 2; const u = document.createElement('canvas'); u.width = c.width * k; u.height = c.height * k; u.getContext('2d').drawImage(c, 0, 0, u.width, u.height); c = u; }
+  const g = c.getContext('2d'), im = g.getImageData(0, 0, c.width, c.height), d = im.data;       // grey + a little contrast
+  for(let i = 0; i < d.length; i += 4){ let v = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11 - 128) * 1.25 + 128; v = v < 0 ? 0 : v > 255 ? 255 : v; d[i] = d[i + 1] = d[i + 2] = v; }
+  g.putImageData(im, 0, 0); return c;
+}
+async function pbiOcr_(canvases, say){
+  const w = await getOcrWorker_(), words = []; let off = 0;
+  for(let i = 0; i < canvases.length; i++){
+    say(BT_('Reading the bill with OCR (page ', 'OCR से बिल पढ़ रहे हैं (पेज ') + (i + 1) + '/' + canvases.length + ')… ' + BT_('this can take up to a minute', 'इसमें एक मिनट तक लग सकता है'));
+    await w.setParameters({ tessedit_pageseg_mode:'6', preserve_interword_spaces:'1' });
+    const r = await w.recognize(canvases[i]);
+    ((r && r.data && r.data.words) || []).forEach(x=>{ const t = String(x.text || '').replace(/[|]/g, ' ').trim(); if(!t || (x.confidence !== undefined && x.confidence < 25)) return; words.push({ t, x0:x.bbox.x0, x1:x.bbox.x1, y0:x.bbox.y0 + off, y1:x.bbox.y1 + off }); });
+    off += canvases[i].height + 60;
+  }
+  try{ await w.setParameters({ tessedit_pageseg_mode:'3' }); }catch(e){}
+  return words;
+}
+/* file -> { rows, hdr (0-based, -1 = none), fixed, ocr } */
+async function pbiReadDoc_(file, say){
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+  let words = [], ocr = false;
+  if(isPdf){
+    say(BT_('Reading the PDF…', 'PDF पढ़ रहे हैं…')); await pbiLib_();
+    const pdf = await pdfjsLib.getDocument({ data:new Uint8Array(await file.arrayBuffer()) }).promise;
+    let off = 0, chars = 0; const pages = [];
+    for(let p = 1; p <= Math.min(pdf.numPages, 10); p++){
+      const page = await pdf.getPage(p), vp = page.getViewport({ scale:1 }), tc = await page.getTextContent(); pages.push(page);
+      tc.items.forEach(it=>{ const s = String(it.str || '').trim(); if(!s) return; chars += s.length; const h = Math.abs(it.height) || Math.abs(it.transform[3]) || 10, x0 = it.transform[4], y = vp.height - it.transform[5] + off; words.push({ t:s, x0, x1:x0 + (it.width || s.length * h * 0.5), y0:y - h, y1:y }); });
+      off += vp.height + 40;
+    }
+    if(chars < 40){          // no text layer: a scanned PDF - draw each page and OCR it
+      const cvs = [];
+      for(let i = 0; i < pages.length; i++){ const vp = pages[i].getViewport({ scale:2.2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await pages[i].render({ canvasContext:c.getContext('2d'), viewport:vp }).promise; cvs.push(await pbiPrepCanvas_(c)); }
+      words = await pbiOcr_(cvs, say); ocr = true;
+    }
+  } else {
+    say(BT_('Preparing the photo…', 'फोटो तैयार कर रहे हैं…'));
+    words = await pbiOcr_([await pbiPrepCanvas_(file)], say); ocr = true;
+  }
+  if(!words.length) throw new Error(BT_('No text could be read from this file.', 'इस फाइल से कोई लिखावट नहीं पढ़ी जा सकी।'));
+  const g = pbiWordsToRows_(words), t = pbiTidyGrid_(g.rows, pbiProf_());
+  return { rows:t.rows, hdr:t.hdr, fixed:pbiDetectFixed_(g.lines, t.hdr), ocr };
 }
 </script>
 <script>
@@ -13128,6 +13297,127 @@ function pbiFab_(){
   ov.appendChild(b);
 }
 
+</script>
+<script>
+/* =====================================================================================
+   1) "API · e-Way Bill · e-Invoice generation - Coming soon" strip on every Sale / Purchase /
+      Credit Note / Debit Note voucher
+   2) Dashboard search bar: type a feature or voucher name (sales entry, purchase voucher, GSTR-1 ...)
+      and it opens. Plain keyword matching, no AI.
+   ===================================================================================== */
+function cmSoon_(){
+  const f = document.getElementById('acctForm'); if(!f || document.getElementById('cmSoon')) return;
+  const d = document.createElement('div'); d.id = 'cmSoon';
+  d.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end;padding:6px 10px;font-size:12px;';
+  const chip = t=>`<button type="button" disabled title="${BT_('Coming soon', 'जल्द आ रहा है')}" style="border:1px dashed #9aa7b4;background:#f3f6f9;color:#5b6b7a;border-radius:14px;padding:3px 10px;font-size:12px;cursor:not-allowed;">${t}</button>`;
+  d.innerHTML = chip('🔌 API') + chip('🚚 e-Way Bill') + chip('🧾 e-Invoice') + `<b style="color:#b7410e;">${BT_('generation — Coming soon', 'जनरेशन — जल्द आ रहा है')}</b>`;
+  f.insertBefore(d, f.firstChild);
+}
+(function(){
+  ['acctForm_', 'acctFormTally_'].forEach(n=>{
+    const orig = window[n]; if(typeof orig !== 'function') return;
+    window[n] = function(){ const r = orig.apply(this, arguments); try{ cmSoon_(); }catch(e){} return r; };
+  });
+})();
+
+/* ---------- dashboard search ---------- */
+let DS_Q_ = '', DS_SEL_ = 0;
+const dsNeed_ = n=>{ if(!canAccessTab(n)){ alert(BT_('You do not have access to this section.', 'इस सेक्शन का एक्सेस आपके पास नहीं है।')); return false; } return true; };
+function dsVoucher_(k){
+  if(['receipt', 'payment', 'journal', 'contra'].includes(k)){ if(!dsNeed_('vouchers')) return; navCtx_ = ''; return vchOpen_(k); }
+  if(!dsNeed_('acct')) return;
+  if(!firm_().ok){ alert(BT_('First set your GST details in Alter Company.', 'पहले Alter Company में GST जानकारी भरें।')); return openBizProfile(); }
+  navCtx_ = ''; acctOpen_(k);
+}
+const DS_ITEMS_ = [
+  { t:'Sales Entry (Sales Voucher)', k:'sale sales entry voucher invoice bill bikri बिक्री सेल वाउचर बिल', need:'acct', run:()=>dsVoucher_('sale') },
+  { t:'Purchase Entry (Purchase Voucher)', k:'purchase entry voucher bill kharid khareed खरीद परचेज वाउचर बिल', need:'acct', run:()=>dsVoucher_('purchase') },
+  { t:'Credit Note (Sales Return)', k:'credit note sales return voucher क्रेडिट नोट रिटर्न', need:'acct', run:()=>dsVoucher_('credit_note') },
+  { t:'Debit Note (Purchase Return)', k:'debit note purchase return voucher डेबिट नोट रिटर्न', need:'acct', run:()=>dsVoucher_('debit_note') },
+  { t:'Receipt Voucher', k:'receipt voucher entry payment received jama रसीद रिसीट वाउचर', need:'vouchers', run:()=>dsVoucher_('receipt') },
+  { t:'Payment Voucher', k:'payment voucher entry paid bhugtan भुगतान पेमेंट वाउचर', need:'vouchers', run:()=>dsVoucher_('payment') },
+  { t:'Journal Voucher', k:'journal voucher entry jv जर्नल वाउचर', need:'vouchers', run:()=>dsVoucher_('journal') },
+  { t:'Contra Voucher', k:'contra voucher entry bank cash transfer कॉन्ट्रा वाउचर', need:'vouchers', run:()=>dsVoucher_('contra') },
+  { t:'Import Purchase Bills (Excel / CSV / PDF / photo)', k:'import purchase bills excel csv pdf photo image upload busy marg tally vyapar इम्पोर्ट', need:'acct', run:()=>{ if(!dsNeed_('acct')) return; if(!firm_().ok){ alert(BT_('First set your GST details in Alter Company.', 'पहले Alter Company में GST जानकारी भरें।')); return openBizProfile(); } pbiOpen_(); } },
+  { t:'Sale Register', k:'sale sales register list bills', need:'acct', run:()=>{ if(dsNeed_('acct')) openReg_('sale'); } },
+  { t:'Purchase Register', k:'purchase register list bills', need:'acct', run:()=>{ if(dsNeed_('acct')) openReg_('purchase'); } },
+  { t:'Credit Note Register', k:'credit note register list', need:'acct', run:()=>{ if(dsNeed_('acct')) openReg_('cn'); } },
+  { t:'Debit Note Register', k:'debit note register list', need:'acct', run:()=>{ if(dsNeed_('acct')) openReg_('dn'); } },
+  { t:'Receipt Register', k:'receipt register list', need:'vouchers', run:()=>{ if(dsNeed_('vouchers')) openReg_('rcpt'); } },
+  { t:'Payment Register', k:'payment register list', need:'vouchers', run:()=>{ if(dsNeed_('vouchers')) openReg_('pay'); } },
+  { t:'Journal Register', k:'journal register list', need:'vouchers', run:()=>{ if(dsNeed_('vouchers')) openReg_('jv'); } },
+  { t:'Contra Register', k:'contra register list', need:'vouchers', run:()=>{ if(dsNeed_('vouchers')) openReg_('contra'); } },
+  { t:'Outstanding (bill-wise)', k:'outstanding receivable payable bill wise baki बकाया आउटस्टैंडिंग', need:'vouchers', run:()=>{ if(dsNeed_('vouchers')) openReg_('out'); } },
+  { t:'Create Ledger / Party', k:'create ledger party customer supplier new account नया लेजर पार्टी', need:'acct', run:()=>{ if(!dsNeed_('acct')) return; if(!firm_().ok){ alert(BT_('First set your GST details in Alter Company.', 'पहले Alter Company में GST जानकारी भरें।')); return openBizProfile(); } ledgerForm_({}); } },
+  { t:'Alter Ledger', k:'alter edit ledger party change', need:'acctHub', run:()=>gwGo_('alter') },
+  { t:'Create Stock Item', k:'create stock item product new maal आइटम', need:'acct', run:()=>{ if(dsNeed_('acct')) stockForm_(null); } },
+  { t:'Ledgers', k:'ledgers party statement account khata खाता लेजर', need:'acct', run:()=>{ if(dsNeed_('acct')){ currentTab = 'acct'; acctView = 'ledger'; render(); } } },
+  { t:'Day Book', k:'day book daybook daily vouchers', need:'acctHub', run:()=>gwGo_('daybook') },
+  { t:'Balance Sheet', k:'balance sheet bs', need:'acctHub', run:()=>gwGo_('bs') },
+  { t:'Profit & Loss A/c', k:'profit loss p&l pl income expense', need:'acctHub', run:()=>gwGo_('pl') },
+  { t:'Trial Balance', k:'trial balance tb', need:'acctHub', run:()=>gwGo_('tb') },
+  { t:'Stock Summary', k:'stock summary inventory maal', need:'stock', run:()=>{ if(dsNeed_('stock')) gwGo_('stock'); } },
+  { t:'Stock Movement', k:'stock movement inventory in out', need:'stock', run:()=>{ if(dsNeed_('stock')) gwGo_('movement'); } },
+  { t:'GSTR-1 - check & export', k:'gstr1 gstr-1 gst return sales outward', need:'acctHub', run:()=>gwGo_('g1') },
+  { t:'GSTR-2B - check & export', k:'gstr2b gstr-2b gst itc purchase inward', need:'acctHub', run:()=>gwGo_('g2') },
+  { t:'GSTR-3B - check & export', k:'gstr3b gstr-3b gst return summary', need:'acctHub', run:()=>gwGo_('g3') },
+  { t:'GST Reports', k:'gst reports return', need:'gst', run:()=>{ if(dsNeed_('gst')) goTab_('gst'); } },
+  { t:'TDS Report', k:'tds report deduction', need:'acctHub', run:()=>gwGo_('tds') },
+  { t:'TDS Rules & Calculator', k:'tds rules calculator rate', need:'acctHub', run:()=>gwGo_('tdscalc') },
+  { t:'Voucher Numbering', k:'voucher numbering number series invoice number', need:'acctHub', run:()=>gwGo_('vnum') },
+  { t:'Opening Balances', k:'opening balances balance start', need:'acctHub', run:()=>gwGo_('opening') },
+  { t:'Alter Company (GST, HSN & rate defaults)', k:'alter company gst hsn defaults business profile settings firm gstin', need:'acctHub', run:()=>gwGo_('company') },
+  { t:'Software Data Import Export (Tally XML)', k:'software data import export tally xml backup', need:'acct', run:()=>{ if(dsNeed_('acct')){ currentTab = 'acct'; acctView = 'tally'; render(); } } },
+  { t:'Alter All (bulk edit)', k:'alter all bulk edit ledgers items', need:'acctHub', run:()=>gwGo_('alterAll') },
+  { t:'Inventory & Accounting Groups', k:'groups inventory accounting stock group', need:'acctHub', run:()=>gwGo_('groups') },
+  { t:'My Accounting (Gateway)', k:'my accounting gateway home menu hub', need:'acctHub', run:()=>{ if(dsNeed_('acctHub')){ gwCtx_ = false; gwView = 'menu'; goTab_('acctHub'); } } },
+  { t:'Register (all registers)', k:'register all registers', need:'regHub', run:()=>{ if(dsNeed_('regHub')) goTab_('regHub'); } },
+  { t:'Financial Reports', k:'financial reports finance', need:'fin', run:()=>{ if(dsNeed_('fin')) goTab_('fin'); } },
+  { t:'Take Order', k:'take order book orders', need:'orderHub', run:()=>{ if(dsNeed_('orderHub')) goTab_('orderHub'); } },
+  { t:'Search Orders', k:'search orders dispatch find', need:'dispatch', run:()=>{ if(dsNeed_('dispatch')) goTab_('dispatch'); } },
+  { t:'Customers', k:'customers customer list', need:'customers', run:()=>{ if(dsNeed_('customers')) goTab_('customers'); } },
+  { t:'Activity', k:'activity log history', need:'activity', run:()=>{ if(dsNeed_('activity')) goTab_('activity'); } }
+];
+function dsTok_(s){ return String(s || '').toLowerCase().replace(/[^a-z0-9ऀ-ॿ&]+/g, ' ').split(' ').filter(Boolean); }
+function dsMatch_(q){
+  const qt = dsTok_(q); if(!qt.length) return [];
+  const res = [];
+  DS_ITEMS_.forEach((it, idx)=>{
+    if(it.need && !canAccessTab(it.need)) return;
+    const tt = dsTok_(it.t), kt = dsTok_(it.k); let score = 0, ok = true;
+    qt.forEach(w=>{
+      let s = 0;
+      if(tt.some(x=>x === w)) s = 4; else if(tt.some(x=>x.startsWith(w))) s = 3.5; else if(kt.some(x=>x === w)) s = 3; else if(kt.some(x=>x.startsWith(w))) s = 2.5;
+      else if(w.length >= 3 && (tt.some(x=>x.includes(w)) || kt.some(x=>x.includes(w)))) s = 1.5;
+      else if(w.length >= 4 && typeof vbLev_ === 'function' && kt.concat(tt).some(x=>x.length >= 4 && vbLev_(x, w) <= 1)) s = 1;
+      if(!s) ok = false; score += s;
+    });
+    if(ok){ if(dsTok_(it.t).join(' ').startsWith(qt.join(' '))) score += 2; res.push({ idx, score }); }
+  });
+  return res.sort((a, b)=>b.score - a.score || a.idx - b.idx).slice(0, 8).map(r=>r.idx);
+}
+function dsResHtml_(){
+  if(!DS_Q_.trim()) return '';
+  const m = dsMatch_(DS_Q_);
+  if(!m.length) return `<div style="padding:10px 12px;color:#667;">${BT_('Nothing found. Try words like sales, purchase, voucher, ledger, GSTR-1.', 'कुछ नहीं मिला। sales, purchase, voucher, ledger, GSTR-1 जैसे शब्द लिखें।')}</div>`;
+  if(DS_SEL_ >= m.length) DS_SEL_ = 0;
+  return m.map((i, n)=>`<button type="button" onmousedown="event.preventDefault()" onclick="dsGo_(${i})" style="display:block;width:100%;text-align:left;border:none;border-bottom:1px solid #eef2f6;padding:11px 12px;font-size:15px;cursor:pointer;background:${n === DS_SEL_ ? '#e8f3fb' : '#fff'};color:#17324d;">${escapeHtml(DS_ITEMS_[i].t)}</button>`).join('');
+}
+function dsFind_(v){ DS_Q_ = v; DS_SEL_ = 0; const r = document.getElementById('dsRes'); if(r){ r.innerHTML = dsResHtml_(); r.style.display = DS_Q_.trim() ? 'block' : 'none'; } }
+function dsGo_(i){ const it = DS_ITEMS_[i]; if(!it) return; DS_Q_ = ''; const inp = document.getElementById('dsIn'); if(inp) inp.value = ''; const r = document.getElementById('dsRes'); if(r) r.style.display = 'none'; it.run(); }
+function dsKey_(e){
+  const m = dsMatch_(DS_Q_);
+  if(e.key === 'Enter'){ e.preventDefault(); if(m.length) dsGo_(m[Math.min(DS_SEL_, m.length - 1)]); }
+  else if(e.key === 'ArrowDown' && m.length){ e.preventDefault(); DS_SEL_ = (DS_SEL_ + 1) % m.length; const r = document.getElementById('dsRes'); if(r) r.innerHTML = dsResHtml_(); }
+  else if(e.key === 'ArrowUp' && m.length){ e.preventDefault(); DS_SEL_ = (DS_SEL_ - 1 + m.length) % m.length; const r = document.getElementById('dsRes'); if(r) r.innerHTML = dsResHtml_(); }
+  else if(e.key === 'Escape'){ dsFind_(''); e.target.value = ''; }
+}
+function dsBarHtml_(){
+  if(!canAccessTab('acctHub') && !canAccessTab('acct') && !canAccessTab('vouchers')) return '';
+  return `<div style="padding:8px 12px 2px;max-width:760px;margin:0 auto;position:relative;">
+    <input id="dsIn" type="search" autocomplete="off" value="${escapeHtml(DS_Q_)}" placeholder="🔍 ${BT_('Search accounting feature or voucher (e.g. sales entry, purchase voucher, GSTR-1, ledger)', 'अकाउंटिंग फीचर या वाउचर खोजें (जैसे sales entry, purchase voucher, GSTR-1, ledger)')}" oninput="dsFind_(this.value)" onkeydown="dsKey_(event)" style="width:100%;padding:12px 14px;font-size:15px;border:2px solid #0288D1;border-radius:12px;box-sizing:border-box;">
+    <div id="dsRes" style="display:${DS_Q_.trim() ? 'block' : 'none'};position:absolute;left:12px;right:12px;top:100%;z-index:60;background:#fff;border:1px solid #cfd9e3;border-radius:10px;box-shadow:0 8px 22px rgba(0,0,0,.18);overflow:hidden;">${dsResHtml_()}</div></div>`;
+}
 </script>
 </body>
 </html>
