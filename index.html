@@ -957,8 +957,8 @@ const I18N = {
     voice_need_net:"Voice needs an internet connection.", voice_no_mic:"No microphone found.",
     voice_no_size:"size was not spoken, so this design was not added", voice_dup:"Already ordered (skipped)",
     voice_missing:"Cannot save yet, missing", voice_save_failed:"Order was not saved, please check and try again", voice_saved_speak:"Order saved",
-    upload_to_ai:'Upload to AI', ai_reading:'AI is reading your order form…',
-    ai_read_done:'AI has filled in the order below — please check it before saving',
+    upload_to_ai:'Upload Manual Order', ai_reading:'Reading your order form…',
+    ai_read_done:'The order has been filled in the order below — please check it before saving',
     ai_read_failed:'Could not read this file', ai_max_files:'Please select at most 5 photos at a time.', ai_no_mix:'Please upload Excel files separately from photos/PDFs.',
     add_design_btn:'Add This Item to Order', designs_in_order:'Items in This Order',
     no_design_added:'No design added yet', save_order:'Save Order', remove:'Remove',
@@ -1057,8 +1057,8 @@ const I18N = {
     voice_need_net:"बोलकर ऑर्डर के लिए इंटरनेट चाहिए।", voice_no_mic:"माइक नहीं मिला।",
     voice_no_size:"साइज़ नहीं बोला गया, इसलिए यह डिज़ाइन नहीं जुड़ा", voice_dup:"पहले से ऑर्डर में है (छोड़ दिया)",
     voice_missing:"अभी सेव नहीं हो सकता, कमी", voice_save_failed:"ऑर्डर सेव नहीं हुआ, कृपया जाँचकर दोबारा करें", voice_saved_speak:"ऑर्डर सेव हो गया",
-    upload_to_ai:'AI को दिखाएं', ai_reading:'AI आपका ऑर्डर फॉर्म पढ़ रहा है…',
-    ai_read_done:'AI ने नीचे ऑर्डर भर दिया है — कृपया सेव करने से पहले जांच लें',
+    upload_to_ai:'मैनुअल ऑर्डर अपलोड', ai_reading:'आपका ऑर्डर फॉर्म पढ़ रहे हैं…',
+    ai_read_done:'नीचे ऑर्डर भर दिया है — कृपया सेव करने से पहले जांच लें',
     ai_read_failed:'यह फाइल पढ़ी नहीं जा सकी', ai_max_files:'एक बार में ज़्यादा से ज़्यादा 5 फोटो चुनें।', ai_no_mix:'Excel फाइलें फोटो/PDF से अलग अपलोड करें।',
     add_design_btn:'यह आइटम ऑर्डर में जोड़ें', designs_in_order:'इस ऑर्डर में आइटम',
     no_design_added:'अभी कोई डिज़ाइन नहीं जोड़ा गया', save_order:'ऑर्डर सेव करें', remove:'हटाएं',
@@ -3260,11 +3260,10 @@ function renderBook(main){
           <span style="font-size:10px;color:var(--rust);font-weight:600;margin-top:2px;">${t('voice_order')}</span>
         </div>
         <div style="display:flex;flex-direction:column;align-items:center;">
-          <button type="button" onclick="document.getElementById('aiOrderFileInput').click()" style="width:34px;height:34px;border-radius:50%;border:2px solid var(--navy);background:#fff;color:var(--navy);font-size:20px;font-weight:700;line-height:1;cursor:pointer;">+</button>
+          <button type="button" onclick="omiOpen_()" style="width:34px;height:34px;border-radius:50%;border:2px solid var(--navy);background:#fff;color:var(--navy);font-size:20px;font-weight:700;line-height:1;cursor:pointer;">+</button>
           <span style="font-size:10px;color:var(--navy);font-weight:600;margin-top:2px;">${t('upload_to_ai')}</span>
         </div>
         </div>
-        <input type="file" id="aiOrderFileInput" accept=".pdf,.xlsx,.xls,.jpg,.jpeg,.png" multiple style="display:none;" onchange="handleAiOrderFileUpload(this.files)">
       </div>
       <div id="bookMsg"></div>
       <label><span class="label-dot" style="background:var(--rust);"></span>${t('design_number')}</label>
@@ -3332,147 +3331,7 @@ document.addEventListener('click', function(e){
   if(wrap && box && !wrap.contains(e.target) && !box.contains(e.target)) box.style.display = 'none';
 });
 
-/* ---------------- AI order-form reading ----------------
-   Lets a photo/PDF/Excel of a paper order form be read straight into the
-   Order form, instead of typing every line by hand. The actual AI call
-   happens in Apps Script (see google-sheets-backend-code) — this file
-   never holds any API key, it only sends the file and gets structured
-   JSON back. ------------------------------------------------------- */
-
-function fileToBase64_(file){
-  return new Promise((resolve, reject)=>{
-    const reader = new FileReader();
-    reader.onload = ()=>resolve(reader.result.split(',')[1]);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-async function excelFileToRawText_(file){
-  const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type:'array' });
-  let text = '';
-  wb.SheetNames.forEach(name=>{
-    const sheet = wb.Sheets[name];
-    text += XLSX.utils.sheet_to_csv(sheet) + '\n';
-  });
-  return text;
-}
-
-// Shrinks big phone photos before upload (long side max 2000px). Smaller
-// uploads are faster and use fewer AI tokens, and 2000px is still plenty
-// to read handwriting.
-function downscaleImageToBase64_(file, maxSide){
-  return new Promise((resolve, reject)=>{
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = ()=>{
-      let w = img.width, h = img.height;
-      const scale = Math.min(1, maxSide / Math.max(w, h));
-      w = Math.round(w*scale); h = Math.round(h*scale);
-      const c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      c.getContext('2d').drawImage(img, 0, 0, w, h);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.88).split(',')[1]);
-    };
-    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('image load failed')); };
-    img.src = url;
-  });
-}
-
-async function handleAiOrderFileUpload(fileList){
-  const files = Array.from(fileList || []);
-  if(!files.length) return;
-  const MAX_FILES = 5;
-  const msg = document.getElementById('bookMsg');
-  if(files.length > MAX_FILES){
-    if(msg) msg.innerHTML = `<div class="msg err">${t('ai_max_files')}</div>`;
-    const inp0 = document.getElementById('aiOrderFileInput');
-    if(inp0) inp0.value = '';
-    return;
-  }
-  if(msg) msg.innerHTML = `<div class="msg">${t('ai_reading')}</div>`;
-
-  try{
-    let payload;
-    const isExcel = f => ['xlsx','xls'].includes(f.name.split('.').pop().toLowerCase());
-    const excelFiles = files.filter(isExcel);
-    const otherFiles = files.filter(f=>!isExcel(f));
-
-    if(excelFiles.length && otherFiles.length){
-      // Excel sheets are read as text, photos/PDFs as images — they go to the
-      // AI differently, so they can't be mixed in one upload.
-      if(msg) msg.innerHTML = `<div class="msg err">${t('ai_no_mix')}</div>`;
-      const inp1 = document.getElementById('aiOrderFileInput');
-      if(inp1) inp1.value = '';
-      return;
-    }
-
-    if(excelFiles.length){
-      // Excel: every selected sheet is turned into text and sent together.
-      let rawText = '';
-      for(const f of excelFiles){ rawText += await excelFileToRawText_(f) + '\n'; }
-      payload = { action:'aiExtractOrder', rawText };
-    } else {
-      // Photos/PDFs: all selected pages go to the AI in ONE request, which
-      // uses one unit of free quota instead of one per photo.
-      const encoded = [];
-      for(const f of otherFiles){
-        const e = f.name.split('.').pop().toLowerCase();
-        if(e === 'pdf'){
-          encoded.push({ dataBase64: await fileToBase64_(f), mimeType:'application/pdf' });
-        } else {
-          encoded.push({ dataBase64: await downscaleImageToBase64_(f, 2000), mimeType:'image/jpeg' });
-        }
-      }
-      payload = { action:'aiExtractOrder', files: encoded };
-    }
-
-    const result = (await apiJson_(payload)) || { success:false, error:'No connection' };
-    if(!result.success){
-      if(msg) msg.innerHTML = `<div class="msg err">${t('ai_read_failed')}${result.error ? ': '+escapeHtml(result.error) : ''}</div>`;
-      const inp2 = document.getElementById('aiOrderFileInput');
-      if(inp2) inp2.value = '';
-      return;
-    }
-    applyAiExtractedOrder_(result.data);
-    // applyAiExtractedOrder_ triggers a re-render, which replaces the whole
-    // #bookMsg element — grab it fresh so the success message actually shows.
-    const msg2 = document.getElementById('bookMsg');
-    if(msg2) msg2.innerHTML = `<div class="msg ok">${t('ai_read_done')}</div>`;
-  }catch(e){
-    console.error('AI order read failed', e);
-    const detail = e && e.message ? e.message : String(e);
-    const msgNow = document.getElementById('bookMsg');
-    if(msgNow) msgNow.innerHTML = `<div class="msg err">${t('ai_read_failed')}: ${escapeHtml(detail)}</div>`;
-  }
-  const inp = document.getElementById('aiOrderFileInput');
-  if(inp) inp.value = '';
-}
-
-function applyAiExtractedOrder_(data){
-  if(!data) return;
-  if(data.customerName){ draftCustomer = data.customerName; }
-  if(data.brand){ draftBrand = data.brand; }
-
-  (data.items || []).forEach(item=>{
-    const designNo = (item.designNumber || '').toString().trim();
-    const colour = (item.colour || '').toString().trim();
-    const size = (item.size || '').toString().trim();
-    const qty = parseInt(item.qty) || 1;
-    if(!designNo || !size) return;
-    let entry = draftCart.find(d=>d.designNumber===designNo && (d.colour||'')===colour);
-    if(!entry){
-      entry = { designNumber: designNo, colour: colour, sizes: [] };
-      draftCart.push(entry);
-    }
-    // A combined range read off the order form (e.g. "20/36") gets split
-    // into its component sizes here too, exactly like typing it manually.
-    expandSizeRange_(size, data.brand).forEach(sz => entry.sizes.push({ size: sz, qty }));
-  });
-  render();
-}
+/* Order-form reading now lives in the "Upload Manual Order" module (omiOpen_), plain rules, no AI. */
 
 // The fixed, irregular age-bracket table this trade uses for kids' years
 // (2 to 16) — not a uniform step, so it's kept as an explicit list rather
@@ -13418,6 +13277,330 @@ function dsBarHtml_(){
     <input id="dsIn" type="search" autocomplete="off" value="${escapeHtml(DS_Q_)}" placeholder="🔍 ${BT_('Search accounting feature or voucher (e.g. sales entry, purchase voucher, GSTR-1, ledger)', 'अकाउंटिंग फीचर या वाउचर खोजें (जैसे sales entry, purchase voucher, GSTR-1, ledger)')}" oninput="dsFind_(this.value)" onkeydown="dsKey_(event)" style="width:100%;padding:12px 14px;font-size:15px;border:2px solid #0288D1;border-radius:12px;box-sizing:border-box;">
     <div id="dsRes" style="display:${DS_Q_.trim() ? 'block' : 'none'};position:absolute;left:12px;right:12px;top:100%;z-index:60;background:#fff;border:1px solid #cfd9e3;border-radius:10px;box-shadow:0 8px 22px rgba(0,0,0,.18);overflow:hidden;">${dsResHtml_()}</div></div>`;
 }
+</script>
+<script>
+/* =====================================================================================
+   UPLOAD MANUAL ORDER  (replaces "Upload to AI" - plain rules, no AI, no server call)
+   Reads a copy of an order form (Excel / CSV, PDF, or a photo) in English or Hindi:
+     1. the file is turned into rows and columns (Excel directly; PDF text by position;
+        photos / scanned PDFs by OCR with English + Hindi)
+     2. each column's HEADING is read (Design / Colour / Size / Qty ... in English or Hindi) and the
+        words under it are put into that field. A form that has sizes as column headings
+        (20/24  26/30  ...) with quantities in the cells is understood too.
+     3. Party and Brand are read from the lines above the table
+     4. everything is shown in an editable check-screen first; nothing is added to the order
+        until the person presses "Add"
+   ===================================================================================== */
+const OMI_ALIAS_ = {
+  design:['design', 'design no', 'design number', 'design nbr', 'd no', 'dno', 'dsgn', 'dsn', 'article', 'article no', 'art no', 'item', 'item no', 'item name', 'model', 'model no', 'style', 'style no', 'डिजाइन', 'डिज़ाइन', 'डिज़ाईन', 'डिजाईन', 'डिजाइन नं', 'डिजाइन नंबर', 'डिज़ाइन नंबर', 'डिज़ाइन नं', 'आर्टिकल', 'आइटम', 'मॉडल', 'स्टाइल', 'माल', 'डि नं', 'डिजाइन न', 'डि.नं.'],
+  colour:['colour', 'color', 'colors', 'colours', 'clr', 'shade', 'कलर', 'रंग', 'कलर्स', 'रंग का नाम', 'कलर नाम'],
+  size:['size', 'sizes', 'sz', 'साइज', 'साइज़', 'साईज', 'साईज़', 'नाप', 'साइज़ेस', 'साइजेस'],
+  qty:['qty', 'quantity', 'pcs', 'pieces', 'sets', 'set', 'nag', 'nug', 'order qty', 'no of sets', 'quantity sets', 'नग', 'मात्रा', 'संख्या', 'क्वांटिटी', 'क्वांटिटि', 'सेट', 'पीस', 'परिमाण', 'ऑर्डर', 'आर्डर', 'qty in sets', 'total'],
+  sno:['sno', 'sr no', 'sl no', 'sr', 's no', 'serial', 'serial no', 'sr.', 'क्र', 'क्र सं', 'क्रमांक', 'क्र.सं.', 'क्रसं', 'सं'],
+  skip:['rate', 'price', 'amount', 'amt', 'mrp', 'remark', 'remarks', 'note', 'notes', 'dispatch', 'status', 'दर', 'भाव', 'रेट', 'कीमत', 'रकम', 'राशि', 'टिप्पणी', 'विवरण', 'बाकी']
+};
+const OMI_LABELS_ = {
+  customer:['party', 'party name', 'name of party', 'customer', 'customer name', 'name', 'firm', 'firm name', 'shop', 'shop name', 'buyer', 'party nm', 'm/s', 'ms', 'to', 'पार्टी', 'पार्टी का नाम', 'पार्टी नाम', 'पार्टी नेम', 'ग्राहक', 'कस्टमर', 'कस्टमर नाम', 'दुकान', 'दुकान का नाम', 'नाम', 'मैसर्स', 'फर्म'],
+  brand:['brand', 'brand name', 'brand nm', 'ब्रांड', 'ब्रैंड', 'ब्रांड नाम', 'ब्रांड का नाम', 'ब्रांड नेम']
+};
+const OMI_ROLES_ = [['design', 'Design No.', 'डिज़ाइन नं.'], ['colour', 'Colour', 'कलर'], ['size', 'Size', 'साइज़'], ['qty', 'Qty', 'क्वांटिटी'], ['sno', 'S.No. (ignore)', 'क्र.सं. (छोड़ें)'], ['', 'Ignore', 'छोड़ें']];
+const OMI_COLOURS_ = { 'लाल':'Red', 'नीला':'Blue', 'नीली':'Blue', 'हरा':'Green', 'हरी':'Green', 'पीला':'Yellow', 'पीली':'Yellow', 'काला':'Black', 'काली':'Black', 'सफेद':'White', 'सफ़ेद':'White', 'सफ़ेद ':'White', 'गुलाबी':'Pink', 'नारंगी':'Orange', 'केसरी':'Orange', 'बैंगनी':'Purple', 'जामुनी':'Purple', 'भूरा':'Brown', 'भूरी':'Brown', 'ग्रे':'Grey', 'स्लेटी':'Grey', 'धूसर':'Grey', 'मेहंदी':'Mehendi', 'मरून':'Maroon', 'नेवी':'Navy', 'आसमानी':'Sky Blue', 'क्रीम':'Cream', 'बेज':'Beige', 'गोल्डन':'Golden', 'सुनहरा':'Golden', 'सिल्वर':'Silver', 'चांदी':'Silver', 'पीच':'Peach', 'रानी':'Rani', 'फिरोजी':'Firozi', 'फ़िरोज़ी':'Firozi', 'मल्टी':'Multi', 'रेड':'Red', 'ब्लू':'Blue', 'ग्रीन':'Green', 'येलो':'Yellow', 'ब्लैक':'Black', 'व्हाइट':'White', 'वाइट':'White', 'पिंक':'Pink', 'ऑरेंज':'Orange', 'पर्पल':'Purple', 'ब्राउन':'Brown', 'मैरून':'Maroon', 'रस्ट':'Rust', 'मस्टर्ड':'Mustard', 'ऑलिव':'Olive', 'ओलिव':'Olive', 'टील':'Teal', 'लेमन':'Lemon', 'वाइन':'Wine', 'कॉफी':'Coffee', 'खाकी':'Khaki', 'ऑफ व्हाइट':'Off White', 'ऑफव्हाइट':'Off White' };
+let O_ = null;
+const omiLang_ = ()=>{ try{ return localStorage.getItem('ssa_omi_lang') || 'eng+hin'; }catch(e){ return 'eng+hin'; } };
+const omiDig_ = s=>String(s == null ? '' : s).replace(/[०-९]/g, c=>'०१२३४५६७८९'.indexOf(c));
+const omiStr_ = v=>omiDig_(String(v == null ? '' : v)).replace(/[|_]+/g, ' ').replace(/\s+/g, ' ').trim();
+const omiCompact_ = s=>vbLatin_(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/* does a heading / label mean one of the listed words (English or Hindi, any spelling)? */
+function omiIs_(text, list){
+  const raw = omiStr_(text).toLowerCase().replace(/[.:]+$/g, '').replace(/[.]/g, ''); if(!raw || raw.length > 40) return false;
+  const c = omiCompact_(raw), sk = vbSkel_(raw);
+  return list.some(a=>{
+    const ac = omiCompact_(a);
+    if(!ac) return false;
+    if(ac === c) return true;
+    const ask = vbSkel_(a);
+    if(ask.length >= 3 && ask === sk) return true;
+    return ac.length >= 4 && c.length >= 4 && vbSim_(raw, a) >= 0.88;
+  });
+}
+function omiRoleOf_(text){
+  for(const r of ['sno', 'design', 'colour', 'size', 'qty', 'skip']) if(omiIs_(text, OMI_ALIAS_[r])) return r;
+  return '';
+}
+const OMI_SIZE_RES_ = [/^\d{1,2}\s*[\/\-xX]\s*\d{1,2}$/, /^\d{1,2}\s*m\s*[\/\-xX]\s*\d{1,2}$/i, /^(xxs|xs|s|m|l|xl|xxl|xxxl|2xl|3xl|4xl|5xl|6xl|free|fs|f\.s)$/i];
+const OMI_UNIT_ = /^\d*\.?\d*\s*(kg|kgs|kilo|gm|gms|gram|g|box|boxes|carton|ctn|pkt|packet|dozen|dz|pc|pcs|piece|set|bag|bori|कि\.?ग्रा\.?|किलो|ग्राम|बॉक्स|डिब्बा|पैकेट|दर्जन|कार्टन|बोरी|पीस|सेट)$/i;
+const omiUnitNorm_ = s=>{ const m = omiStr_(s).match(/^(\d*\.?\d*)\s*(.+)$/); if(!m) return omiStr_(s); const u = m[2].replace(/s$/i, ''), map = { 'किलो':'Kg', 'कि.ग्रा':'Kg', 'कि.ग्रा.':'Kg', 'किग्रा':'Kg', 'बॉक्स':'Box', 'डिब्बा':'Box', 'पैकेट':'Pkt', 'दर्जन':'Dozen', 'कार्टन':'Carton', 'बोरी':'Bag', 'ग्राम':'Gm', 'पीस':'Pcs', 'सेट':'Set' }; const nu = map[m[2]] || (u.length <= 3 ? u.toLowerCase() === 'kg' ? 'Kg' : u.charAt(0).toUpperCase() + u.slice(1).toLowerCase() : u.charAt(0).toUpperCase() + u.slice(1).toLowerCase()); return (m[1] ? m[1] + ' ' : '') + nu; };
+const omiSizeLike_ = s=>{ if(OMI_UNIT_.test(omiStr_(s))) return true;  s = omiStr_(s).replace(/\s*([\/\-xX])\s*/g, '$1'); return OMI_SIZE_RES_.some(r=>r.test(s)); };
+
+/* ---------- rows from a file ---------- */
+async function omiExcelTables_(file){
+  if(!window.XLSX) throw new Error(BT_('Excel reader is not loaded yet (needs internet once).', 'Excel रीडर लोड नहीं हुआ (एक बार इंटरनेट चाहिए)।'));
+  const buf = await file.arrayBuffer(), wb = XLSX.read(buf, /\.(csv|tsv|txt)$/i.test(file.name) ? { type:'array', raw:true } : { type:'array' });
+  return wb.SheetNames.map(n=>({ name:file.name + (wb.SheetNames.length > 1 ? ' · ' + n : ''), rows:XLSX.utils.sheet_to_json(wb.Sheets[n], { header:1, raw:true, defval:'', blankrows:false }).map(r=>r.map(c=>omiStr_(c))) })).filter(t=>t.rows.length);
+}
+async function omiWorker_(lang){
+  await loadTesseract_(); O_.workers = O_.workers || {};
+  if(!O_.workers[lang]) O_.workers[lang] = await Tesseract.createWorker(lang);
+  return O_.workers[lang];
+}
+async function omiDocTables_(file, say){
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf', lang = O_.lang;
+  let words = [];
+  const ocr = async cvs=>{
+    const w = await omiWorker_(lang), out = []; let off = 0;
+    for(let i = 0; i < cvs.length; i++){
+      say(BT_('Reading the form with OCR (page ', 'OCR से फॉर्म पढ़ रहे हैं (पेज ') + (i + 1) + '/' + cvs.length + ')… ' + BT_('first time it also downloads the language data, so please wait', 'पहली बार भाषा का डेटा भी डाउनलोड होता है, कृपया रुकें'));
+      await w.setParameters({ tessedit_pageseg_mode:'6', preserve_interword_spaces:'1' });
+      const r = await w.recognize(cvs[i]);
+      ((r && r.data && r.data.words) || []).forEach(x=>{ const t = String(x.text || '').replace(/[|_]/g, ' ').trim(); if(!t || (x.confidence !== undefined && x.confidence < 20)) return; out.push({ t, x0:x.bbox.x0, x1:x.bbox.x1, y0:x.bbox.y0 + off, y1:x.bbox.y1 + off }); });
+      off += cvs[i].height + 60;
+    }
+    return out;
+  };
+  if(isPdf){
+    say(BT_('Reading the PDF…', 'PDF पढ़ रहे हैं…')); await pbiLib_();
+    const pdf = await pdfjsLib.getDocument({ data:new Uint8Array(await file.arrayBuffer()) }).promise; let off = 0, chars = 0; const pages = [];
+    for(let p = 1; p <= Math.min(pdf.numPages, 10); p++){
+      const page = await pdf.getPage(p), vp = page.getViewport({ scale:1 }), tc = await page.getTextContent(); pages.push(page);
+      tc.items.forEach(it=>{ const s = String(it.str || '').trim(); if(!s) return; chars += s.length; const h = Math.abs(it.height) || Math.abs(it.transform[3]) || 10, x0 = it.transform[4], y = vp.height - it.transform[5] + off; words.push({ t:s, x0, x1:x0 + (it.width || s.length * h * 0.5), y0:y - h, y1:y }); });
+      off += vp.height + 40;
+    }
+    if(chars < 25){ const cvs = []; for(let i = 0; i < pages.length; i++){ const vp = pages[i].getViewport({ scale:2.2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await pages[i].render({ canvasContext:c.getContext('2d'), viewport:vp }).promise; cvs.push(await pbiPrepCanvas_(c)); } words = await ocr(cvs); O_.ocr = true; }
+  } else { say(BT_('Preparing the photo…', 'फोटो तैयार कर रहे हैं…')); words = await ocr([await pbiPrepCanvas_(file)]); O_.ocr = true; }
+  if(!words.length) throw new Error(BT_('No text could be read from this file.', 'इस फाइल से कोई लिखावट नहीं पढ़ी जा सकी।'));
+  const g = pbiWordsToRows_(words);
+  return [{ name:file.name, rows:g.rows.map(r=>r.map(c=>omiStr_(c))) }];
+}
+
+/* ---------- understand one table ---------- */
+function omiHeaderScore_(row){
+  let roles = 0, sizes = 0; row.forEach(c=>{ const r = omiRoleOf_(c); if(r && r !== 'skip' && r !== 'sno') roles++; if(c && omiSizeLike_(c)) sizes++; });
+  return { roles, sizes, score:roles + (sizes >= 2 ? sizes * 0.5 : 0) };
+}
+function omiPrepare_(t){
+  const rows = t.rows; let h = -1, best = 1.9;
+  rows.slice(0, 40).forEach((r, i)=>{ const s = omiHeaderScore_(r).score; if(s > best){ best = s; h = i; } });
+  t.hdr = h;
+  if(h >= 0){                                  // a heading split over two lines: "Design" / "No."
+    const nx = rows[h + 1], cur = omiHeaderScore_(rows[h]).score;
+    if(nx && nx.some(c=>c) && !nx.some(c=>/\d/.test(c))){ const m = rows[h].map((c, i)=>omiStr_(c + ' ' + (nx[i] || ''))); if(omiHeaderScore_(m).score >= cur && nx.every(c=>c.length <= 14) && nx.some((c, i)=>c && omiRoleOf_(m[i]))){ rows[h] = m; rows.splice(h + 1, 1); } }
+  }
+  const head = h >= 0 ? rows[h] : [], n = Math.max(...rows.map(r=>r.length), 1);
+  t.roles = {};
+  for(let j = 0; j < n; j++){ const r = omiRoleOf_(head[j] || ''); if(r) t.roles[j] = r; }
+  // two columns given the same role: the first keeps it
+  ['design', 'colour', 'size', 'qty'].forEach(k=>{ let seen = false; Object.keys(t.roles).forEach(j=>{ if(t.roles[j] === k){ if(seen) t.roles[j] = ''; seen = true; } }); });
+  t.grid = {};
+  const hasSize = Object.values(t.roles).includes('size');
+  if(!hasSize && h >= 0) head.forEach((c, j)=>{ if(c && omiSizeLike_(c) && !t.roles[j]) t.grid[j] = OMI_UNIT_.test(omiStr_(c)) ? omiUnitNorm_(c) : omiStr_(c).replace(/\s*([\/\-xX])\s*/g, '$1').toUpperCase(); });
+  if(Object.keys(t.grid).length < 3 && !(Object.keys(t.grid).length >= 2 && Object.values(t.grid).every(v=>OMI_UNIT_.test(v)))) t.grid = {};
+  if(!Object.keys(t.roles).some(j=>['design', 'size', 'qty'].includes(t.roles[j])) && !Object.keys(t.grid).length) omiGuessRoles_(t);
+  t.guessed = !Object.keys(t.roles).length || h < 0;
+  return t;
+}
+/* no usable heading: decide each column by what is written in it */
+function omiGuessRoles_(t){
+  const data = t.rows.slice(t.hdr + 1, t.hdr + 41), n = Math.max(...t.rows.map(r=>r.length), 1), st = [];
+  for(let j = 0; j < n; j++){
+    const v = data.map(r=>r[j] || '').filter(Boolean), c = v.length || 1;
+    st.push({ j, fill:v.length, size:v.filter(omiSizeLike_).length / c, int:v.filter(x=>/^\d{1,3}$/.test(x)).length / c, alpha:v.filter(x=>/^[^\d]*$/.test(x) && /\p{L}{2}/u.test(x)).length / c, code:v.filter(x=>/\d/.test(x) && /^[\w\/\-. ]{1,14}$/.test(x) && !omiSizeLike_(x)).length / c });
+  }
+  const take = (key, minv, used)=>{ const c = st.filter(s=>!used.has(s.j) && s[key] >= minv && s.fill).sort((a, b)=>b[key] - a[key] || a.j - b.j)[0]; if(c){ used.add(c.j); return c.j; } return -1; };
+  const used = new Set(), roles = {};
+  let j = take('size', 0.5, used); if(j >= 0) roles[j] = 'size';
+  j = take('code', 0.5, used); if(j >= 0) roles[j] = 'design';
+  const ints = st.filter(s=>!used.has(s.j) && s.int >= 0.6 && s.fill).sort((a, b)=>b.j - a.j)[0]; if(ints){ used.add(ints.j); roles[ints.j] = 'qty'; }
+  j = take('alpha', 0.5, used); if(j >= 0) roles[j] = 'colour';
+  t.roles = roles;
+}
+
+/* names / numbers */
+function omiColour_(raw){
+  const s = omiStr_(raw); if(!s) return '';
+  if(!/[ऀ-ॿ]/.test(s)) return s.replace(/(^|\s)([a-z])/g, (m, a, b)=>a + b.toUpperCase());
+  if(OMI_COLOURS_[s]) return OMI_COLOURS_[s];
+  let best = null; Object.keys(OMI_COLOURS_).forEach(k=>{ const sim = vbSim_(s, k); if(!best || sim > best.sim) best = { k, sim }; });
+  if(best && best.sim >= 0.85) return OMI_COLOURS_[best.k];
+  return vbClean_(s);
+}
+function omiSizeTokens_(raw){
+  const whole = omiStr_(raw); if(OMI_UNIT_.test(whole)) return [omiUnitNorm_(whole)];            // Box / Kg / 5 Kg stay as one size
+  if(/[,;]/.test(whole) && whole.split(/[,;]/).every(x=>OMI_UNIT_.test(x.trim()))) return whole.split(/[,;]/).map(x=>omiUnitNorm_(x.trim()));
+  const s = omiStr_(raw).replace(/\s*([\/\-xX])\s*(?=\d)/g, '$1').replace(/(\d)\s*m\s*\//gi, '$1m/');
+  return s.split(/[,;+&\s]+/).map(x=>x.trim().replace(/^[()\[\]]+|[()\[\]]+$/g, '')).filter(Boolean).map(x=>/^(xxs|xs|s|m|l|xl|xxl|xxxl|\d+xl|free|fs)$/i.test(x) ? x.toUpperCase() : x.replace(/[xX]/, '-').replace(/-/, '/'));
+}
+function omiQty_(raw){
+  const s = omiStr_(raw); if(!s) return { qty:null, blank:true };
+  const n = vbNum_(s); return n !== null && n > 0 ? { qty:Math.round(n), blank:false } : { qty:null, blank:false, bad:true };
+}
+/* table -> order lines */
+function omiParse_(t){
+  const items = [], rows = t.rows.slice(t.hdr + 1), roles = t.roles, rj = k=>{ const j = Object.keys(roles).find(x=>roles[x] === k); return j === undefined ? -1 : +j; };
+  const dj = rj('design'), cj = rj('colour'), sj = rj('size'), qj = rj('qty'), gridCols = Object.keys(t.grid || {}).map(Number);
+  let lastDesign = '';
+  rows.forEach((r, ri)=>{
+    const rowNo = t.hdr + 2 + ri;
+    if(!r.some(c=>c)) return;
+    const first = r.filter(Boolean).join(' ');
+    if(/^\s*(grand\s*)?total\b|^\s*कुल\b|^\s*योग\b/i.test(first)) return;
+    let design = dj >= 0 ? omiStr_(r[dj]) : '';
+    if(design && /^[.\-_,]+$/.test(design)) design = '';
+    if(design) lastDesign = design; else if(dj >= 0) design = lastDesign;
+    const colour = cj >= 0 ? omiColour_(r[cj]) : '';
+    const base = { design, colour, rowNo, tbl:t.name, warns:[] };
+    if(gridCols.length){
+      gridCols.forEach(j=>{ const q = omiQty_(r[j]); if(q.qty) items.push(Object.assign({}, base, { size:t.grid[j], qty:q.qty, noExpand:true, warns:[] })); });
+      return;
+    }
+    if(sj < 0 && qj < 0 && !design) return;
+    const toks = sj >= 0 ? omiSizeTokens_(r[sj]) : [], q = qj >= 0 ? omiQty_(r[qj]) : { qty:null, blank:true };
+    if(!design && !toks.length && !q.qty) return;              // an empty / note line
+    if(!design && !toks.length && q.qty && !colour) return;
+    const sizes = toks.length ? toks : [''];
+    sizes.forEach(sz=>items.push(Object.assign({}, base, { size:sz, qty:q.qty || 1, noExpand:toks.length > 1 || (toks.length === 1 && OMI_UNIT_.test(toks[0])), warns:[], qtyGuess:!q.qty, qtyBad:!!q.bad })));
+  });
+  items.forEach(it=>{
+    if(!it.design) it.warns.push(BT_('Design no. missing', 'डिज़ाइन नं. नहीं है'));
+    if(!it.size) it.warns.push(BT_('Size missing', 'साइज़ नहीं है'));
+    else if(!omiSizeLike_(it.size) && !/^[A-Za-z0-9\/\-.]{1,12}$/.test(it.size)) it.warns.push(BT_('Size looks odd', 'साइज़ अजीब लग रहा है'));
+    if(it.qtyGuess) it.warns.push(it.qtyBad ? BT_('Qty not understood - taken as 1', 'क्वांटिटी समझ नहीं आई - 1 मानी') : BT_('Qty blank - taken as 1', 'क्वांटिटी खाली - 1 मानी'));
+    it.on = !!(it.design && it.size);
+  });
+  return items;
+}
+/* Party and Brand from the lines above the table */
+function omiHeaderInfo_(t){
+  const out = { customer:'', brand:'' }, rows = t.rows.slice(0, t.hdr >= 0 ? t.hdr : 8);
+  const val = (cells, i, k)=>{
+    const c = cells[i]; if(!c) return '';
+    const m = c.match(/^(.{1,30}?)\s*[:：=\-–]\s*(.*)$/);
+    if(m && omiIs_(m[1], OMI_LABELS_[k])){ if(m[2].trim()) return m[2].trim(); for(let j = i + 1; j < cells.length; j++) if(cells[j]) return cells[j]; return ''; }
+    if(omiIs_(c, OMI_LABELS_[k])){ for(let j = i + 1; j < cells.length; j++) if(cells[j]) return cells[j]; return ''; }
+    const w = c.split(' ');                                   // "Party Ram Traders" with no colon
+    for(let n = Math.min(3, w.length - 1); n >= 1; n--) if(omiIs_(w.slice(0, n).join(' '), OMI_LABELS_[k])) return w.slice(n).join(' ');
+    return '';
+  };
+  rows.forEach(r=>{ const cells = r.map(c=>c || ''); cells.forEach((c, i)=>{ if(!out.brand){ const b = val(cells, i, 'brand'); if(b) out.brand = b; } if(!out.customer){ const p = val(cells, i, 'customer'); if(p) out.customer = p; } }); });
+  const split = s=>String(s).split(/\s+(?:brand|ब्रांड|ब्रैंड)\s*[:\-]?\s*/i)[0].trim();       // both written on one line
+  if(out.customer) out.customer = split(out.customer);
+  return out;
+}
+function omiList_(id){ return Array.from(document.querySelectorAll('#' + id + ' option')).map(o=>o.value).filter(Boolean); }
+function omiMatchName_(raw, listId){
+  let s = omiStr_(raw).replace(/^(m\/s|ms|मैसर्स)\s*/i, ''); if(!s) return { name:'', note:'' };
+  const list = omiList_(listId), best = list.length ? vbBest_(list, s) : null;
+  if(best && best.sim >= 0.82) return { name:best.name, note:best.exact ? '' : BT_('matched with "' + best.name + '" already in your list', 'आपकी लिस्ट के "' + best.name + '" से मिलाया') };
+  return { name:s, note:list.length ? BT_('new name', 'नया नाम') : '' };
+}
+
+/* ---------- screens ---------- */
+function omiOpen_(){
+  const ex = document.getElementById('omiOv'); if(ex) ex.remove();
+  O_ = { step:1, lang:omiLang_(), tables:[], items:[], customer:'', brand:'', notes:{}, ocr:false, msg:'' };
+  const ov = document.createElement('div'); ov.id = 'omiOv'; ov.className = 'modal-ov'; ov.style.zIndex = 9450;
+  ov.innerHTML = '<div class="modal-sheet" style="max-width:980px;max-height:94vh;"><div class="voice-head"><b>📤 ' + BT_('Upload Manual Order', 'मैनुअल ऑर्डर अपलोड') + '</b><button class="voice-x" onclick="omiClose_()">✕</button></div><div id="omiBody"></div></div>';
+  document.body.appendChild(ov); omiRender_();
+}
+function omiClose_(){ const o = document.getElementById('omiOv'); if(o) o.remove(); if(O_ && O_.workers) Object.values(O_.workers).forEach(w=>{ try{ w.terminate(); }catch(e){} }); O_ = null; }
+function omiRender_(){
+  const el = document.getElementById('omiBody'); if(!el || !O_) return;
+  const sh = el.parentElement, top = sh ? sh.scrollTop : 0;
+  el.innerHTML = O_.step === 1 ? omiStep1_() : omiStep2_(); if(sh) sh.scrollTop = top;
+}
+function omiStep1_(){
+  return `<div class="subtle" style="margin-bottom:8px;">${BT_('Choose a copy of the order form: Excel / CSV, PDF, or a photo. The form can be in Hindi or English.', 'ऑर्डर फॉर्म की कॉपी चुनें: Excel / CSV, PDF या फोटो। फॉर्म हिंदी या अंग्रेज़ी में हो सकता है।')}</div>
+    <label style="display:block;margin-bottom:10px;">${BT_('Language written on the form (for photos / scanned PDFs)', 'फॉर्म पर लिखी भाषा (फोटो / स्कैन PDF के लिए)')}
+      <select onchange="O_.lang=this.value;try{localStorage.setItem('ssa_omi_lang',this.value)}catch(e){}" style="margin-top:4px;"><option value="eng+hin" ${O_.lang === 'eng+hin' ? 'selected' : ''}>${BT_('Hindi + English', 'हिंदी + अंग्रेज़ी')}</option><option value="eng" ${O_.lang === 'eng' ? 'selected' : ''}>${BT_('English only (faster)', 'सिर्फ अंग्रेज़ी (तेज़)')}</option></select></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="primary" style="width:auto;padding:10px 16px;" onclick="document.getElementById('omiFile').click()">📂 ${BT_('Choose files', 'फाइल चुनें')}</button><button class="btn-pill ghost" onclick="document.getElementById('omiCam').click()">📷 ${BT_('Take photo', 'फोटो लें')}</button></div>
+    <input type="file" id="omiFile" multiple accept=".xlsx,.xls,.csv,.pdf,image/*" style="display:none" onchange="omiLoad_(this.files);this.value=''"><input type="file" id="omiCam" accept="image/*" capture="environment" style="display:none" onchange="omiLoad_(this.files);this.value=''">
+    <div class="subtle" style="margin-top:12px;font-size:12px;line-height:1.6;">${BT_('Excel and text PDFs are read exactly. Photos and scanned PDFs are read by OCR (needs internet the first time): typed or printed forms read well, neat handwriting may need corrections, and messy handwriting cannot be read reliably. You will see everything on a check screen first and can correct any cell before it is added.', 'Excel और टेक्स्ट वाली PDF बिल्कुल सही पढ़ी जाती है। फोटो और स्कैन PDF OCR से पढ़ी जाती है (पहली बार इंटरनेट चाहिए): टाइप / प्रिंट वाले फॉर्म अच्छे पढ़े जाते हैं, साफ हाथ की लिखावट में सुधार करना पड़ सकता है, और बहुत खराब लिखावट भरोसे से नहीं पढ़ी जा सकती। पहले चेक-स्क्रीन पर सब कुछ दिखेगा, और जोड़ने से पहले कोई भी खाना सुधार सकते हैं।')}</div>
+    <div id="omiMsg" style="margin-top:10px;">${O_.msg ? `<div class="msg err">${O_.msg}</div>` : ''}</div>`;
+}
+async function omiLoad_(fileList){
+  const files = Array.from(fileList || []); if(!files.length || !O_) return;
+  if(files.length > 8){ O_.msg = BT_('Please choose at most 8 files at a time.', 'एक बार में अधिकतम 8 फाइल चुनें।'); return omiRender_(); }
+  const say = m=>{ const e = document.getElementById('omiMsg'); if(e) e.innerHTML = '<div class="msg info">' + m + '</div>'; };
+  O_.msg = ''; O_.tables = []; O_.ocr = false;
+  try{
+    for(const f of files){
+      say(BT_('Reading ', 'पढ़ रहे हैं: ') + escapeHtml(f.name) + '…');
+      const isX = /\.(xlsx|xls|csv|tsv|txt)$/i.test(f.name);
+      (isX ? await omiExcelTables_(f) : await omiDocTables_(f, say)).forEach(t=>O_.tables.push(omiPrepare_(t)));
+    }
+    if(!O_.tables.length) throw new Error(BT_('No data found in the file.', 'फाइल में डेटा नहीं मिला।'));
+    omiReparse_(true); O_.step = 2; omiRender_();
+  }catch(e){ console.error(e); O_.msg = BT_('Could not read the file: ', 'फाइल नहीं पढ़ी जा सकी: ') + escapeHtml(String((e && e.message) || e)) + ' ' + BT_('(photo / PDF reading needs internet to load its reader)', '(फोटो / PDF पढ़ने के लिए इंटरनेट चाहिए)'); O_.step = 1; omiRender_(); }
+}
+function omiReparse_(first){
+  O_.items = []; let cu = '', br = '';
+  O_.tables.forEach(t=>{ O_.items = O_.items.concat(omiParse_(t)); const h = omiHeaderInfo_(t); if(!cu && h.customer) cu = h.customer; if(!br && h.brand) br = h.brand; });
+  if(first){ const c = omiMatchName_(cu, 'customerList'), b = omiMatchName_(br, 'brandList'); O_.customer = c.name; O_.brand = b.name; O_.notes = { customer:c.note, brand:b.note }; }
+  omiDups_();
+}
+function omiDups_(){
+  const cu = O_.customer;
+  O_.items.forEach(it=>{
+    it.dup = ''; if(!it.design || !it.size) return;
+    const cols = it.colour || '';
+    if(findCartDuplicate_(it.design, cols, it.size)) it.dup = BT_('already in this order', 'इस ऑर्डर में पहले से है');
+    else if(cu && O_.brand && findSavedDuplicate_(cu, O_.brand, it.design, cols, it.size)) it.dup = BT_('already ordered earlier', 'पहले ऑर्डर हो चुका है');
+    if(it.dup) it.on = false;
+  });
+}
+function omiSetRole_(ti, j, role){ const t = O_.tables[ti]; if(role) Object.keys(t.roles).forEach(k=>{ if(['design', 'colour', 'size', 'qty'].includes(role) && t.roles[k] === role && +k !== j) t.roles[k] = ''; }); if(role) t.roles[j] = role; else delete t.roles[j]; t.grid = t.grid || {}; if(Object.values(t.roles).includes('size')) t.grid = {}; omiReparse_(false); omiRender_(); }
+function omiPickHdr_(ti, v){ const t = O_.tables[ti]; const rows = t.rows; t.hdr = Math.max(-1, (parseInt(v, 10) || 0) - 1); t.roles = {}; t.grid = {}; const head = t.hdr >= 0 ? rows[t.hdr] : []; head.forEach((c, j)=>{ const r = omiRoleOf_(c); if(r) t.roles[j] = r; }); if(!Object.keys(t.roles).length) omiGuessRoles_(t); omiReparse_(false); omiRender_(); }
+function omiEdit_(i, k, v){ const it = O_.items[i]; if(!it) return; it[k] = k === 'qty' ? (parseInt(v, 10) || 0) : String(v).trim(); it.warns = []; omiCount_(); }
+function omiTog_(i, on){ O_.items[i].on = !!on; omiCount_(); }
+function omiDel_(i){ O_.items.splice(i, 1); omiRender_(); }
+function omiAll_(on){ O_.items.forEach(it=>{ it.on = on ? !!(it.design && it.size && !it.dup) : false; }); omiRender_(); }
+function omiCount_(){ const n = O_.items.filter(i=>i.on && i.design && i.size && i.qty > 0).length, b = document.getElementById('omiAdd'); if(b){ b.disabled = !n; b.innerHTML = '➕ ' + BT_('Add', 'जोड़ें') + ' ' + n + ' ' + BT_('item(s) to order', 'आइटम ऑर्डर में'); } }
+function omiStep2_(){
+  const cell = (i, k, w, extra)=>`<input value="${escapeHtml(String(O_.items[i][k] === undefined ? '' : O_.items[i][k]))}" ${k === 'qty' ? 'type="number" min="1"' : ''} style="width:${w}px;padding:6px;border:1px solid ${extra ? '#e0a800' : '#d7e3ee'};border-radius:6px;" onchange="omiEdit_(${i},'${k}',this.value)">`;
+  const roleSel = (ti, j, cur)=>`<select onchange="omiSetRole_(${ti},${j},this.value)" style="max-width:130px;${cur ? 'border-color:#1a7f37;' : ''}">${OMI_ROLES_.map(r=>`<option value="${r[0]}" ${cur === r[0] ? 'selected' : ''}>${BT_(r[1], r[2])}</option>`).join('')}</select>`;
+  const tabs = O_.tables.map((t, ti)=>{
+    const n = Math.max(...t.rows.map(r=>r.length), 1), head = t.hdr >= 0 ? t.rows[t.hdr] : [], data = t.rows.slice(t.hdr + 1, t.hdr + 4), gridMode = Object.keys(t.grid || {}).length;
+    let cols = ''; for(let j = 0; j < n; j++){
+      const cur = t.grid && t.grid[j] ? 'grid' : (t.roles[j] || '');
+      cols += `<tr><td style="white-space:nowrap;"><b>${j + 1}</b> · ${escapeHtml(head[j] || '—')}</td><td>${cur === 'grid' ? `<span style="color:#1a7f37;font-weight:700;">${BT_('Size', 'साइज़')} ${escapeHtml(t.grid[j])} → ${BT_('Qty in cells', 'खानों में क्वांटिटी')}</span>` : roleSel(ti, j, cur)}</td><td class="subtle" style="font-size:12px;">${data.map(r=>escapeHtml(String(r[j] || '')).slice(0, 18)).filter(Boolean).join(' · ')}</td></tr>`;
+    }
+    return `<details ${t.guessed ? 'open' : ''} style="margin:6px 0;"><summary style="cursor:pointer;font-weight:700;">${escapeHtml(t.name)} — ${BT_('how the columns were understood', 'कॉलम कैसे समझे गए')}${gridMode ? ' (' + BT_('sizes across the top', 'ऊपर साइज़ वाला फॉर्म') + ')' : ''}</summary>
+      ${t.guessed ? `<div class="msg info" style="margin:6px 0;">${BT_('No clear heading row was found, so the columns were guessed from what is written. Please check them.', 'साफ हेडिंग नहीं मिली, इसलिए लिखे हुए से कॉलम का अंदाज़ा लगाया है। कृपया जांच लें।')}</div>` : ''}
+      <label style="font-size:13px;">${BT_('Heading row no. (0 = none)', 'हेडिंग लाइन नं. (0 = नहीं)')} <input type="number" min="0" value="${t.hdr + 1}" style="width:64px;" onchange="omiPickHdr_(${ti},this.value)"></label>
+      <div style="overflow-x:auto;"><table class="acct-tbl" style="margin-top:4px;"><thead><tr><th>${BT_('Column heading', 'कॉलम की हेडिंग')}</th><th>${BT_('Meaning', 'मतलब')}</th><th>${BT_('Sample', 'नमूना')}</th></tr></thead><tbody>${cols}</tbody></table></div></details>`;
+  }).join('');
+  const rows = O_.items.slice(0, 500).map((it, i)=>`<tr style="${it.on ? '' : 'opacity:.6;'}"><td><input type="checkbox" ${it.on ? 'checked' : ''} onchange="omiTog_(${i},this.checked)"></td><td>${cell(i, 'design', 110, !it.design)}</td><td>${cell(i, 'colour', 100, false)}</td><td>${cell(i, 'size', 80, !it.size)}</td><td>${cell(i, 'qty', 64, it.qtyGuess)}</td><td style="font-size:12px;color:#8a5a00;min-width:150px;">${[it.dup ? '<span style="color:#666;">⏭ ' + escapeHtml(it.dup) + '</span>' : ''].concat(it.warns.map(w=>'⚠ ' + escapeHtml(w))).filter(Boolean).join('<br>')}</td><td><button class="btn-pill ghost" style="padding:2px 8px;" onclick="omiDel_(${i})">✕</button></td></tr>`).join('');
+  const n = O_.items.filter(i=>i.on && i.design && i.size && i.qty > 0).length;
+  return `<div class="subtle">${BT_('Check what was read. Correct any cell, untick what you do not want, then add it to the order.', 'जो पढ़ा गया उसे जांचें। कोई भी खाना सुधारें, जो नहीं चाहिए उसे अनटिक करें, फिर ऑर्डर में जोड़ें।')}</div>
+    ${O_.ocr ? `<div class="msg info" style="margin:6px 0;">${BT_('Read by OCR: letters and numbers can be misread - please compare with the form.', 'OCR से पढ़ा गया: अक्षर / अंक गलत पढ़े जा सकते हैं - कृपया फॉर्म से मिला लें।')}</div>` : ''}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:8px 0;">
+      <label>${BT_('Customer / Party', 'कस्टमर / पार्टी')} <input list="customerList" value="${escapeHtml(O_.customer)}" style="width:100%;" onchange="O_.customer=this.value.trim();omiDups_();omiRender_()"><small class="subtle">${escapeHtml(O_.notes.customer || '')}</small></label>
+      <label>${BT_('Brand', 'ब्रांड')} <input list="brandList" value="${escapeHtml(O_.brand)}" style="width:100%;" onchange="O_.brand=this.value.trim();omiDups_();omiRender_()"><small class="subtle">${escapeHtml(O_.notes.brand || '')}</small></label></div>
+    ${tabs}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px;"><b>${O_.items.length} ${BT_('line(s) found', 'लाइन मिलीं')}</b><button class="btn-pill ghost" style="padding:3px 10px;" onclick="omiAll_(true)">${BT_('Tick all', 'सब टिक')}</button><button class="btn-pill ghost" style="padding:3px 10px;" onclick="omiAll_(false)">${BT_('Untick all', 'सब अनटिक')}</button></div>
+    ${O_.items.length ? '' : `<div class="msg err">${BT_('No order lines were found. Check the column meanings above.', 'कोई ऑर्डर लाइन नहीं मिली। ऊपर कॉलम के मतलब जांचें।')}</div>`}
+    <div style="overflow-x:auto;"><table class="acct-tbl"><thead><tr><th></th><th>${BT_('Design no.', 'डिज़ाइन नं.')}</th><th>${BT_('Colour', 'कलर')}</th><th>${BT_('Size', 'साइज़')}</th><th>${BT_('Qty', 'क्वांटिटी')}</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;position:sticky;bottom:0;background:#fff;padding:8px 0;"><button class="btn-pill ghost" onclick="O_.step=1;omiRender_()">← ${BT_('Back', 'पीछे')}</button><button id="omiAdd" class="primary" style="width:auto;padding:10px 18px;" ${n ? '' : 'disabled'} onclick="omiApply_()">➕ ${BT_('Add', 'जोड़ें')} ${n} ${BT_('item(s) to order', 'आइटम ऑर्डर में')}</button></div>`;
+}
+function omiApply_(){
+  const picks = O_.items.filter(i=>i.on && i.design && i.size && i.qty > 0); if(!picks.length) return;
+  const brand = O_.brand || draftBrand || '';
+  if(O_.customer) draftCustomer = O_.customer; if(O_.brand) draftBrand = O_.brand;
+  let added = 0, skipped = 0;
+  picks.forEach(it=>{
+    const sizes = it.noExpand ? [it.size] : expandSizeRange_(it.size, brand);
+    sizes.forEach(sz=>{
+      if(findCartDuplicate_(it.design, it.colour, sz) || (draftCustomer && brand && findSavedDuplicate_(draftCustomer, brand, it.design, it.colour, sz))){ skipped++; return; }
+      let entry = draftCart.find(d=>d.designNumber === it.design && (d.colour || '') === (it.colour || ''));
+      if(!entry){ entry = { designNumber:it.design, colour:it.colour || '', sizes:[] }; draftCart.push(entry); }
+      entry.sizes.push({ size:sz, qty:it.qty }); added++;
+    });
+  });
+  omiClose_(); render();
+  const m = document.getElementById('bookMsg');
+  if(m) m.innerHTML = `<div class="msg ok">${BT_(added + ' line(s) added from the order form - please check them before saving.' + (skipped ? ' ' + skipped + ' already-ordered line(s) skipped.' : ''), added + ' लाइन ऑर्डर फॉर्म से जुड़ीं - सेव करने से पहले जांच लें।' + (skipped ? ' ' + skipped + ' पहले से ऑर्डर वाली लाइन छोड़ी गईं।' : ''))}</div>`;
+}
+
 </script>
 </body>
 </html>
