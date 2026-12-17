@@ -3256,7 +3256,7 @@ function renderBook(main){
         <h2>${t('add_design')}</h2>
         <div style="display:flex;align-items:flex-start;gap:16px;">
         <div style="display:flex;flex-direction:column;align-items:center;">
-          <button type="button" onclick="voiceOpen_()" style="width:34px;height:34px;border-radius:50%;border:2px solid var(--rust);background:#fff;color:var(--rust);font-size:17px;line-height:1;cursor:pointer;padding:0;">🎤</button>
+          <button type="button" onclick="voStart_()" style="width:34px;height:34px;border-radius:50%;border:2px solid var(--rust);background:#fff;color:var(--rust);font-size:17px;line-height:1;cursor:pointer;padding:0;">🎤</button>
           <span style="font-size:10px;color:var(--rust);font-weight:600;margin-top:2px;">${t('voice_order')}</span>
         </div>
         <div style="display:flex;flex-direction:column;align-items:center;">
@@ -12113,7 +12113,7 @@ async function pbiLoad_(file){
     say(BT_('Reading file…', 'फाइल पढ़ रहे हैं…'));
     try{
       const d = await pbiReadDoc_(file, say);
-      PBI_.file = file.name; PBI_.src = d.ocr ? 'ocr' : 'pdf'; PBI_.fixed = d.fixed || {};
+      PBI_.file = file.name; PBI_.src = d.ocr ? 'ocr' : 'pdf'; PBI_.fixed = d.fixed || {}; PBI_.docWarns = d.warns || []; PBI_.manual = !!d.manual;
       PBI_.sheets = { Bill:{ rows:d.rows, hdr:d.hdr, score:5 } }; pbiUseSheet_('Bill'); PBI_.step = 2; pbiRender_();
     }catch(e){ console.error(e); PBI_.note = BT_('Could not read this file: ', 'यह फाइल नहीं पढ़ी जा सकी: ') + escapeHtml(String((e && e.message) || e)) + ' ' + BT_('(PDF / photo reading needs internet to load its reader.)', '(PDF / फोटो पढ़ने के लिए इंटरनेट चाहिए।)'); pbiRender_(); }
     return;
@@ -12232,9 +12232,10 @@ function pbiStep2_(){
       ${sheetNames.length > 1 ? `<label>${BT_('Sheet', 'शीट')} <select onchange="pbiSetSheet_(this.value)">${sheetNames.map(n=>`<option ${n === P.sheet ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select></label>` : ''}
       <label>${BT_('Heading row no.', 'हेडिंग वाली लाइन नं.')} <input type="number" min="0" value="${P.hdr}" style="width:70px;" onchange="pbiSetHdr_(this.value)"></label><span class="subtle" style="font-size:12px;">${BT_('(0 = file has no heading row; columns are then shown as A, B, C…)', '(0 = फाइल में हेडिंग नहीं; तब कॉलम A, B, C… दिखेंगे)')}</span></div>
     ${P.src ? `<div style="border:1px solid #d7e3ee;border-radius:10px;padding:10px;margin:8px 0;"><b>${BT_('Bill details (read from the top of the ' + (P.src === 'ocr' ? 'photo' : 'PDF') + ' - please check)', 'बिल की जानकारी (' + (P.src === 'ocr' ? 'फोटो' : 'PDF') + ' के ऊपर से पढ़ी - जांच लें)')}</b>
-      ${P.src === 'ocr' ? `<div class="msg info" style="margin:6px 0;">${BT_('Read by OCR: letters and numbers can be misread. Every amount is cross-checked in the next step.', 'OCR से पढ़ा गया: अक्षर / अंक गलत पढ़े जा सकते हैं। अगले स्टेप में हर रकम का मिलान होगा।')}</div>` : ''}
+      ${(P.docWarns && P.docWarns.length) ? `<div class="msg err" style="margin:6px 0;">⚠ ${P.docWarns.map(escapeHtml).join('<br>')}</div>` : ''}${(P.fixed && P.fixed.gstinAlt && P.fixed.gstinAlt.length) ? `<div class="subtle" style="font-size:12px;">${BT_('Other GSTIN seen on the bill: ', 'बिल पर दिखा दूसरा GSTIN: ')}${P.fixed.gstinAlt.map(escapeHtml).join(', ')}</div>` : ''}${P.src === 'ocr' ? `<div class="msg info" style="margin:6px 0;">${BT_('Read by OCR: letters and numbers can be misread. Every amount is cross-checked in the next step.', 'OCR से पढ़ा गया: अक्षर / अंक गलत पढ़े जा सकते हैं। अगले स्टेप में हर रकम का मिलान होगा।')}</div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:6px;">
       ${[['billNo', BT_('Bill / Invoice no.', 'बिल / इनवॉइस नं.')], ['date', BT_('Bill date (dd-mm-yyyy)', 'बिल की तारीख (dd-mm-yyyy)')], ['party', BT_('Supplier name', 'सप्लायर का नाम')], ['gstin', BT_('Supplier GSTIN', 'सप्लायर GSTIN')]].map(x=>`<label>${x[1]}<input value="${escapeHtml((P.fixed || {})[x[0]] || '')}" style="width:100%;${x[0] === 'gstin' ? 'text-transform:uppercase;' : ''}" onchange="pbiFix_('${x[0]}',this.value)"></label>`).join('')}</div></div>` : ''}
+    ${P.manual ? `<div style="border:1px solid #d7e3ee;border-radius:10px;padding:10px;margin:8px 0;"><b>${BT_('Item lines (type from the bill)', 'आइटम लाइनें (बिल देखकर भरें)')}</b><div style="overflow-x:auto;"><table class="acct-tbl" style="margin-top:6px;"><thead><tr>${P.rows[0].slice(1).map(h=>`<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${P.rows.slice(1).map((r, i)=>`<tr>${r.slice(1).map((c, j)=>`<td><input value="${escapeHtml(String(c == null ? '' : c))}" style="min-width:${j === 0 ? 170 : 80}px;" inputmode="${j === 0 ? 'text' : 'decimal'}" oninput="PBI_.rows[${i + 1}][${j + 1}]=this.value"></td>`).join('')}</tr>`).join('')}</tbody></table></div><button type="button" class="btn-pill ghost" onclick="PBI_.rows.push([String(PBI_.rows.length),'','','','','','']);pbiRender_()">＋ ${BT_('Add line', 'लाइन जोड़ें')}</button></div>` : ''}
     <details ${prof.other || miss.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:700;">${BT_('Column for each field', 'हर फील्ड का कॉलम')}</summary>
       <div style="overflow-x:auto;"><table class="acct-tbl" style="margin-top:6px;"><thead><tr><th>${BT_('Field', 'फील्ड')}</th><th>${BT_('Column in your file', 'आपकी फाइल का कॉलम')}</th><th>${BT_('Sample values', 'नमूना')}</th></tr></thead><tbody>
       ${sec('b', BT_('Bill details (once per bill)', 'बिल की जानकारी (हर बिल में एक बार)'))}${sec('l', BT_('Item lines', 'आइटम लाइनें'))}</tbody></table></div></details>
@@ -12576,13 +12577,71 @@ function pbiLib_(){
   if(window.pdfjsLib) return Promise.resolve();
   return loadScriptOnce_(PBI_PDFJS_ + 'pdf.min.js').then(()=>{ window.pdfjsLib.GlobalWorkerOptions.workerSrc = PBI_PDFJS_ + 'pdf.worker.min.js'; });
 }
+/* Photos are never perfectly straight. OCR already groups words into text lines that follow the slant, so every word
+   of one OCR line gets the same height here; the row/column rebuilding below then works on a "straightened" page. */
+function pbiFlatten_(words){
+  const by = {}, order = [];
+  words.forEach(w=>{ if(w.ln === undefined) return; if(!by[w.ln]){ by[w.ln] = []; order.push(w.ln); } by[w.ln].push(w); });
+  if(!order.length) return words;
+  order.forEach(k=>{
+    const L = by[k], hs = L.map(w=>w.y1 - w.y0).sort((a, b)=>a - b), h = hs[hs.length >> 1] || 10;
+    const mid = L.reduce((a, w)=>a + (w.y0 + w.y1) / 2, 0) / L.length;
+    L.forEach(w=>{ w.y0 = mid - h / 2; w.y1 = mid + h / 2; });
+  });
+  return words;
+}
 async function pbiPrepCanvas_(src, maxSide){
   const cv = (src instanceof HTMLCanvasElement) ? src : await catCanvas_(src, maxSide || 2400);
   let c = cv;
   if(Math.max(c.width, c.height) < 1500){ const k = 2; const u = document.createElement('canvas'); u.width = c.width * k; u.height = c.height * k; u.getContext('2d').drawImage(c, 0, 0, u.width, u.height); c = u; }
   const g = c.getContext('2d'), im = g.getImageData(0, 0, c.width, c.height), d = im.data;       // grey + a little contrast
   for(let i = 0; i < d.length; i += 4){ let v = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11 - 128) * 1.25 + 128; v = v < 0 ? 0 : v > 255 ? 255 : v; d[i] = d[i + 1] = d[i + 2] = v; }
-  g.putImageData(im, 0, 0); return c;
+  g.putImageData(im, 0, 0);
+  try{ c = pbiFlatLight_(c); c = pbiDeskew_(c); c = pbiNoRules_(c); }catch(e){ console.warn('photo clean-up skipped', e); }
+  return c;
+}
+/* uneven light / shadows on a photo: divide every pixel by the local paper brightness so the paper becomes even white */
+function pbiFlatLight_(cv){
+  const W = cv.width, H = cv.height, k = 14, sw = Math.max(8, Math.round(W / k)), sh = Math.max(8, Math.round(H / k));
+  const sm = document.createElement('canvas'); sm.width = sw; sm.height = sh; const sg = sm.getContext('2d'); sg.imageSmoothingEnabled = true; sg.drawImage(cv, 0, 0, sw, sh);
+  // the background is the brightest local value, so spread the small image a little (max filter) before enlarging
+  const sd = sg.getImageData(0, 0, sw, sh), a = sd.data, o = new Uint8ClampedArray(a.length);
+  for(let y = 0; y < sh; y++) for(let x = 0; x < sw; x++){ let m = 0; for(let dy = -2; dy <= 2; dy++) for(let dx = -2; dx <= 2; dx++){ const yy = y + dy, xx = x + dx; if(yy < 0 || xx < 0 || yy >= sh || xx >= sw) continue; const v = a[(yy * sw + xx) * 4]; if(v > m) m = v; } const i = (y * sw + x) * 4; o[i] = o[i + 1] = o[i + 2] = m; o[i + 3] = 255; }
+  sg.putImageData(new ImageData(o, sw, sh), 0, 0);
+  const bgc = document.createElement('canvas'); bgc.width = W; bgc.height = H; const bg = bgc.getContext('2d'); bg.imageSmoothingEnabled = true; bg.drawImage(sm, 0, 0, W, H);
+  const g = cv.getContext('2d'), im = g.getImageData(0, 0, W, H), d = im.data, b = bg.getImageData(0, 0, W, H).data;
+  for(let i = 0; i < d.length; i += 4){ const base = Math.max(90, b[i]); let v = d[i] / base * 240; v = v > 255 ? 255 : v; d[i] = d[i + 1] = d[i + 2] = v; }
+  g.putImageData(im, 0, 0); return cv;
+}
+/* straighten a tilted photo: try small angles on a shrunken copy and keep the one where the text rows are sharpest */
+function pbiDeskew_(cv){
+  const sw = 520, k = sw / cv.width, sh = Math.max(1, Math.round(cv.height * k)), sm = document.createElement('canvas'); sm.width = sw; sm.height = sh;
+  sm.getContext('2d').drawImage(cv, 0, 0, sw, sh);
+  const tmp = document.createElement('canvas'); tmp.width = sw; tmp.height = sh; const tg = tmp.getContext('2d', { willReadFrequently:true });
+  const score = a=>{
+    tg.fillStyle = '#fff'; tg.fillRect(0, 0, sw, sh); tg.save(); tg.translate(sw / 2, sh / 2); tg.rotate(a * Math.PI / 180); tg.drawImage(sm, -sw / 2, -sh / 2); tg.restore();
+    const d = tg.getImageData(0, 0, sw, sh).data, rows = new Float64Array(sh);
+    for(let y = 0; y < sh; y++){ let n = 0; for(let x = 0; x < sw; x++) if(d[(y * sw + x) * 4] < 150) n++; rows[y] = n; }
+    let sc = 0; for(let y = 1; y < sh; y++){ const df = rows[y] - rows[y - 1]; sc += df * df; } return sc;
+  };
+  let best = 0, bs = score(0);
+  for(let a = -7; a <= 7.01; a += 0.5){ if(Math.abs(a) < 0.01) continue; const v = score(a); if(v > bs * 1.02){ bs = v; best = a; } }
+  for(const a of [best - 0.25, best + 0.25]){ const v = score(a); if(v > bs){ bs = v; best = a; } }
+  if(Math.abs(best) < 0.3) return cv;
+  const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, o.width, o.height); g.translate(o.width / 2, o.height / 2); g.rotate(best * Math.PI / 180); g.drawImage(cv, -cv.width / 2, -cv.height / 2);
+  return o;
+}
+/* ruled table lines make OCR skip or glue rows: whiten long straight dark runs (text strokes are far shorter) */
+function pbiNoRules_(cv){
+  const W = cv.width, H = cv.height, g = cv.getContext('2d'), im = g.getImageData(0, 0, W, H), d = im.data, T = 170;
+  const dark = new Uint8Array(W * H); for(let i = 0, p = 0; p < W * H; p++, i += 4) dark[p] = d[i] < T ? 1 : 0;
+  const kill = new Uint8Array(W * H), minH = Math.max(60, Math.round(W * 0.035)), minV = Math.max(70, Math.round(H * 0.02));
+  for(let y = 0; y < H; y++){ let s = -1; for(let x = 0; x <= W; x++){ const on = x < W && dark[y * W + x]; if(on){ if(s < 0) s = x; } else if(s >= 0){ if(x - s >= minH) for(let k = Math.max(0, s - 1); k < Math.min(W, x + 1); k++) kill[y * W + k] = 1; s = -1; } } }
+  for(let x = 0; x < W; x++){ let s = -1; for(let y = 0; y <= H; y++){ const on = y < H && dark[y * W + x]; if(on){ if(s < 0) s = y; } else if(s >= 0){ if(y - s >= minV) for(let k = Math.max(0, s - 1); k < Math.min(H, y + 1); k++) kill[k * W + x] = 1; s = -1; } } }
+  // widen the killed lines by one pixel so their grey edges go too, but never touch pixels that are not dark-ish
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){ const p = y * W + x; if(kill[p]){ for(const q of [p, p - 1, p + 1, p - 2, p + 2, p - W, p + W, p - 2 * W, p + 2 * W]) if(q >= 0 && q < W * H && d[q * 4] < 235){ d[q * 4] = d[q * 4 + 1] = d[q * 4 + 2] = 255; } } }
+  g.putImageData(im, 0, 0); return cv;
 }
 async function pbiOcr_(canvases, say){
   const w = await getOcrWorker_(), words = []; let off = 0;
@@ -12590,7 +12649,10 @@ async function pbiOcr_(canvases, say){
     say(BT_('Reading the bill with OCR (page ', 'OCR से बिल पढ़ रहे हैं (पेज ') + (i + 1) + '/' + canvases.length + ')… ' + BT_('this can take up to a minute', 'इसमें एक मिनट तक लग सकता है'));
     await w.setParameters({ tessedit_pageseg_mode:'6', preserve_interword_spaces:'1' });
     const r = await w.recognize(canvases[i]);
-    ((r && r.data && r.data.words) || []).forEach(x=>{ const t = String(x.text || '').replace(/[|]/g, ' ').trim(); if(!t || (x.confidence !== undefined && x.confidence < 25)) return; words.push({ t, x0:x.bbox.x0, x1:x.bbox.x1, y0:x.bbox.y0 + off, y1:x.bbox.y1 + off }); });
+    const push = (x, ln)=>{ const t = String(x.text || '').replace(/[|]/g, ' ').trim(); if(!t || (x.confidence !== undefined && x.confidence < 3)) return; words.push({ t, x0:x.bbox.x0, x1:x.bbox.x1, y0:x.bbox.y0 + off, y1:x.bbox.y1 + off, ln }); };
+    const ld = (r && r.data && r.data.lines) || [];
+    if(ld.length && ld.some(L=>L.words && L.words.length)) ld.forEach((L, li)=>(L.words || []).forEach(x=>push(x, i + '_' + li)));
+    else ((r && r.data && r.data.words) || []).forEach(x=>push(x));
     off += canvases[i].height + 60;
   }
   try{ await w.setParameters({ tessedit_pageseg_mode:'3' }); }catch(e){}
@@ -12619,9 +12681,172 @@ async function pbiReadDoc_(file, say){
     words = await pbiOcr_([await pbiPrepCanvas_(file)], say); ocr = true;
   }
   if(!words.length) throw new Error(BT_('No text could be read from this file.', 'इस फाइल से कोई लिखावट नहीं पढ़ी जा सकी।'));
-  const g = pbiWordsToRows_(words), t = pbiTidyGrid_(g.rows, pbiProf_());
-  return { rows:t.rows, hdr:t.hdr, fixed:pbiDetectFixed_(g.lines, t.hdr), ocr };
+  const flat = pbiFlatten_(words), g = pbiWordsToRows_(flat), tl = pbiTextLines_(words, g.lines), hl = pbiHeaderLine_(tl);
+  const geo = ()=>pbiTidyGrid_(g.rows, pbiProf_());
+  let t = null, sem = null;
+  if(ocr){ sem = pbiSemantic_(tl); if(sem) t = { rows:sem.rows, hdr:sem.hdr }; else { t = geo(); if(t.hdr < 0) t = null; } }
+  else { t = geo(); if(t.hdr < 0){ sem = pbiSemantic_(tl); t = sem ? { rows:sem.rows, hdr:sem.hdr } : null; } }
+  if(!t){
+    const head = ['Sr. No.', 'Item Name', 'HSN Code', 'GST Rate', 'Quantity', 'Rate', 'Discount Rate'];
+    return { rows:[head, ['1', '', '', '', '', '', ''], ['2', '', '', '', '', '', '']], hdr:0, fixed:pbiFixed2_(tl, hl, null), ocr, manual:true,
+      warns:[BT_('The item table could not be read from this ' + (ocr ? 'photo' : 'PDF') + ' (handwriting, blur, shadow or a very tilted photo cannot be read reliably). The bill details above were read; please type the item lines below from the bill.', 'इस ' + (ocr ? 'फोटो' : 'PDF') + ' से आइटम की टेबल नहीं पढ़ी जा सकी (हाथ की लिखावट, धुंधलापन, परछाईं या बहुत तिरछा फोटो भरोसे से नहीं पढ़ा जाता)। ऊपर की बिल जानकारी पढ़ ली गई है; कृपया नीचे आइटम की लाइनें बिल से देखकर भरें।')] };
+  }
+  return { rows:t.rows, hdr:t.hdr, fixed:pbiFixed2_(tl, hl, null), ocr, warns:sem ? sem.warns : [] };
 }
+
+/* =====================================================================================
+   PURCHASE BILL IMPORT - photo / PDF reading v2 (plain rules, no AI)
+   A photo is never straight and its columns never line up on a ruler, so instead of trusting the x-position of
+   every word this reader works line by line:
+     - every OCR text line is cleaned (stray | ] [ { characters, "18 %" -> "18%", "3,000 00" -> "3,000.00")
+     - the item table starts at the heading line (Description / HSN / Qty / Rate / Amount ...) and stops at Total
+     - each item line is split by what the pieces ARE (HSN = 4-8 digits, GST/Disc = %, quantity = number + unit,
+       rate and amount = money), not by where they sit
+     - quantity, rate, discount and amount are checked against each other; a quantity the OCR misread is
+       repaired from the amount when the arithmetic proves it
+   ===================================================================================== */
+const PBI_UNITS_RE_ = '(?:nos|no|pcs|pc|kg|kgs|gm|gms|mtr|mtrs|ltr|ltrs|box|boxes|bag|bags|set|sets|pair|pairs|dozen|dz|unit|units|bdl|roll|rolls|sqft|sqm|ft|nag|pkt|pack)';
+const PBI_UNIT_TOK_ = new RegExp('^' + PBI_UNITS_RE_ + '\\.?$', 'i');
+const PBI_QTYU_TOK_ = new RegExp('^(\\d+(?:\\.\\d+)?)(' + PBI_UNITS_RE_ + ')\\.?$', 'i');
+const PBI_MONEY_TOK_ = /^\(?-?\d[\d,]*\.\d{1,2}\)?$|^\d{1,3}(?:,\d{2,3})+$/;
+const PBI_STOP_LINE_ = /^\s*(?:grand\s*total|sub\s*total|total\b|amount\s+chargeable|amount\s+in\s+words|bank\s+details|less\b|cgst\b|sgst\b|igst\b|round\s*off|e\.?\s*&\s*o\.?\s*e|terms\b|declaration|tax\s+amount|taxable\s+value|hsn\/sac\s+taxable)/i;
+function pbiCleanLine_(s){
+  return String(s || '').replace(/[|\[\]{}!¦\\]/g, ' ').replace(/(\d)\s*%/g, '$1%').replace(/(\d,\d{3})\s(\d{2})\b/g, '$1.$2').replace(/(\d{1,3}(?:,\d{3})+),(\d{2})(?![\d,])/g, '$1.$2').replace(/(\d)\s+\.(\d{2})\b/g, '$1.$2').replace(/\s+/g, ' ').trim();
+}
+const pbiMoney_ = t=>{ const neg = /^\(|^-/.test(t); const n = parseFloat(String(t).replace(/[(),-]/g, '')); return isNaN(n) ? NaN : (neg ? -n : n); };
+/* words (with .ln = OCR line id when known) -> text lines, top to bottom */
+function pbiTextLines_(words, geoLines){
+  if(words.some(w=>w.ln !== undefined)){
+    const by = {}, order = [];
+    words.forEach(w=>{ if(w.ln === undefined) return; if(!by[w.ln]){ by[w.ln] = { ws:[], y:0 }; order.push(w.ln); } by[w.ln].ws.push(w); });
+    const L = order.map(k=>{ const g = by[k]; g.ws.sort((a, b)=>a.x0 - b.x0); g.y = g.ws.reduce((s, w)=>s + (w.y0 + w.y1) / 2, 0) / g.ws.length; return g; });
+    L.sort((a, b)=>a.y - b.y);
+    return L.map(g=>g.ws.map(w=>w.t).join(' '));
+  }
+  return (geoLines || []).map(l=>String(l).replace(/\s{2,}/g, ' '));
+}
+function pbiHeaderLine_(lines){
+  const kw = [/descript|particular|item|goods|product|name of/i, /hsn|sac/i, /qty|quantity|nos\b|pcs/i, /rate|price|mrp/i, /amount|value|total/i, /disc/i, /gst|tax|cgst|igst/i, /unit|\bper\b|uom/i];
+  let best = -1, bs = 2;
+  lines.forEach((l, i)=>{ const s = kw.filter(k=>k.test(l)).length; if(s > bs){ bs = s; best = i; } });
+  return best;
+}
+/* split one cleaned item line into its fields; null when it does not look like an item line */
+function pbiItemLine_(raw){
+  let s = pbiCleanLine_(raw), sno = '';
+  const m0 = s.match(/^(\d{1,3})\s*[.)\-]?\s+(?=\S)/); if(m0 && /[A-Za-z]/.test(s.slice(m0[0].length, m0[0].length + 6))){ sno = m0[1]; s = s.slice(m0[0].length); }
+  else { const m1 = s.match(/^(\d{1,3})(?=[A-Za-z(])/); if(m1){ sno = m1[1]; s = s.slice(m1[0].length); } }
+  const tk = s.split(' ').filter(Boolean); if(tk.length < 3) return null;
+  const isNum = t=>/^\d[\d,]*(?:\.\d+)?$/.test(t);
+  // where the description ends: the HSN code if there is one, else the first numeric-looking piece that has a money / % / unit piece after it
+  let hi = tk.findIndex((t, i)=>i >= 1 && /^\d{4,8}$/.test(t) && tk.slice(i + 1).some(x=>/%$/.test(x) || PBI_MONEY_TOK_.test(x) || PBI_QTYU_TOK_.test(x) || PBI_UNIT_TOK_.test(x)));
+  let hsn = '', di;
+  if(hi > 0){ hsn = tk[hi]; di = hi; }
+  else {
+    di = tk.findIndex((t, i)=>i >= 1 && (/%$/.test(t) || PBI_MONEY_TOK_.test(t) || PBI_QTYU_TOK_.test(t) || (isNum(t) && tk.slice(i + 1).some(x=>PBI_MONEY_TOK_.test(x) || PBI_UNIT_TOK_.test(x)))));
+    if(di < 0) return null;
+  }
+  const desc = tk.slice(0, di).join(' ').replace(/^[^A-Za-z0-9(]+/, '').trim();
+  if(!/[A-Za-z]{2}/.test(desc)) return null;
+  const tail = tk.slice(hsn ? di + 1 : di);
+  let gst = '', disc = '', qty = NaN, unit = '', rate = NaN, amt = NaN, qIdx = -1;
+  // quantity: "4NOS" glued, or a number followed by a unit word, or the first plain number
+  tail.forEach((t, i)=>{ if(qIdx >= 0) return; const g = t.match(PBI_QTYU_TOK_); if(g){ qty = parseFloat(g[1]); unit = g[2]; qIdx = i; } else if(/^\d+(?:\.\d+)?$/.test(t) && PBI_UNIT_TOK_.test(tail[i + 1] || '')){ qty = parseFloat(t); unit = tail[i + 1]; qIdx = i; } });
+  const pcts = []; tail.forEach((t, i)=>{ const p = t.match(/^(\d{1,2}(?:\.\d+)?)%\W?$/); if(p) pcts.push({ v:parseFloat(p[1]), i }); });
+  pcts.forEach(p=>{ if(qIdx >= 0 && p.i > qIdx) { if(disc === '') disc = p.v; } else if(gst === '') gst = p.v; else if(disc === '') disc = p.v; });
+  const money = []; tail.forEach((t, i)=>{ if(PBI_MONEY_TOK_.test(t)) money.push({ v:pbiMoney_(t), i }); });
+  if(money.length){ amt = money[money.length - 1].v; if(money.length >= 2) rate = money[money.length - 2].v; }
+  if(qIdx < 0){      // no unit given: the plain integer in front of the rate
+    const ints = []; tail.forEach((t, i)=>{ if(/^\d{1,6}(?:\.\d+)?$/.test(t)) ints.push({ v:parseFloat(t), i }); });
+    const lim = money.length >= 2 ? money[money.length - 2].i : (money.length ? money[money.length - 1].i : 1e9), c = ints.filter(x=>x.i < lim).pop() || ints[0];
+    if(c){ qty = c.v; qIdx = c.i; }
+  }
+  const unitTok = tail.find(t=>PBI_UNIT_TOK_.test(t)); if(!unit && unitTok) unit = unitTok;
+  const o = { sno, desc, hsn, gst, disc, qty, unit: unit ? unit.toUpperCase().replace(/\.$/, '') : '', rate, amt, warns:[] };
+  if(isNaN(o.qty) && isNaN(o.amt)) return null;
+  // arithmetic: qty x rate x (1 - disc) should be the amount; a misread quantity is repaired from the amount
+  if(o.disc === '' && !isNaN(o.rate) && o.rate > 0 && o.qty > 0 && !isNaN(o.amt) && o.amt > 0){      // "64" without its % sign
+    const ds = (1 - o.amt / (o.qty * o.rate)) * 100;
+    if(ds > 0.4 && ds < 95){ const c = tail.map(t=>t.replace(/[^\d.]/g, '')).filter(t=>/^\d{1,2}(\.\d+)?$/.test(t)).map(parseFloat).find(v=>Math.abs(v - ds) <= 0.6); if(c !== undefined) o.disc = c; }
+  }
+  const d = Number(o.disc) || 0;
+  if(!isNaN(o.rate) && o.rate > 0 && !isNaN(o.amt) && o.amt > 0){
+    const exp = (o.qty || 0) * o.rate * (1 - d / 100);
+    if(!(Math.abs(exp - o.amt) <= Math.max(1, o.amt * 0.005))){
+      const q2 = o.amt / (o.rate * (1 - d / 100));
+      if(q2 > 0 && Math.abs(q2 - Math.round(q2)) < 0.02 && !(o.qty > 0 && q2 / o.qty >= 20)){ if(Math.round(q2) !== o.qty) o.warns.push(BT_('quantity ' + (isNaN(o.qty) ? 'missing' : o.qty) + ' did not match the amount; changed to ' + Math.round(q2), 'क्वांटिटी ' + (isNaN(o.qty) ? 'नहीं थी' : o.qty) + ' रकम से नहीं मिली; ' + Math.round(q2) + ' की गई')); o.qty = Math.round(q2); }
+      else o.warns.push(BT_('qty x rate does not match the amount', 'क्वांटिटी x रेट रकम से नहीं मिल रहा'));
+    }
+  } else if(!isNaN(o.amt) && isNaN(o.rate) && o.qty > 0){ o.rate = Math.round(o.amt / (o.qty * (1 - d / 100)) * 100) / 100; }
+  return o;
+}
+/* all lines of the page -> a clean grid the column-match step understands, or null */
+function pbiSemantic_(lines){
+  const hi = pbiHeaderLine_(lines), start = hi >= 0 ? hi + 1 : 0, items = [];
+  let prev = null;
+  for(let i = start; i < lines.length; i++){
+    const raw = lines[i], cl = pbiCleanLine_(raw); if(!cl) continue;
+    if(items.length && PBI_STOP_LINE_.test(cl)) break;
+    const it = pbiItemLine_(cl);
+    if(it && !PBI_STOP_LINE_.test(cl)){ items.push(it); prev = it; continue; }
+    // a wrapped item name (no numbers) belongs to the line above it
+    if(prev && /^[A-Za-z(]/.test(cl) && !/\d{3,}/.test(cl) && cl.length < 70 && !PBI_STOP_LINE_.test(cl) && !/total|chargeable/i.test(cl)){ prev.desc += ' ' + cl; continue; }
+    if(items.length && /^[\d.,() \-]+$/.test(cl)) break;       // the sub-total line under the items
+  }
+  if(!items.length) return null;
+  const hasGst = items.some(x=>x.gst !== ''), hasDisc = items.some(x=>x.disc !== ''), hasHsn = items.some(x=>x.hsn), hasUnit = items.some(x=>x.unit), hasRate = items.some(x=>!isNaN(x.rate));
+  // does "Amount" mean taxable value (before GST) or total (with GST)?  decide from the arithmetic
+  let tx = 0, tt = 0; items.forEach(x=>{ if(isNaN(x.amt) || isNaN(x.rate) || !x.qty) return; const e = x.qty * x.rate * (1 - (Number(x.disc) || 0) / 100); if(Math.abs(e - x.amt) <= Math.max(1, x.amt * 0.01)) tx++; else if(x.gst !== '' && Math.abs(e * (1 + x.gst / 100) - x.amt) <= Math.max(1, x.amt * 0.01)) tt++; });
+  const amtHead = tt > tx ? 'Total Value' : 'Taxable Value';
+  const head = ['Sr. No.', 'Item Name'], pick = [x=>x.sno, x=>x.desc];
+  if(hasHsn){ head.push('HSN Code'); pick.push(x=>x.hsn); }
+  if(hasGst){ head.push('GST Rate'); pick.push(x=>x.gst); }
+  head.push('Quantity'); pick.push(x=>isNaN(x.qty) ? '' : x.qty);
+  if(hasUnit){ head.push('Unit'); pick.push(x=>x.unit); }
+  if(hasRate){ head.push('Rate'); pick.push(x=>isNaN(x.rate) ? '' : x.rate); }
+  if(hasDisc){ head.push('Discount Rate'); pick.push(x=>x.disc); }
+  head.push(amtHead); pick.push(x=>isNaN(x.amt) ? '' : x.amt);
+  return { rows:[head].concat(items.map(x=>pick.map(f=>f(x)))), hdr:0, items, warns:items.filter(x=>x.warns.length).map(x=>x.desc.slice(0, 30) + ': ' + x.warns.join(', ')) };
+}
+/* ---- bill details from the text lines ---- */
+const PBI_BIZ_RE_ = /\b(enterprises?|traders?|trading|agenc(?:y|ies)|plastics?|stores?|industr(?:y|ies)|corporation|company|co\.|pvt|ltd|llp|sons|mart|sales|distributors?|electricals?|electric|hardware|firm|suppliers?|marketing|solutions?|services|textiles?|garments?|foods?|pharma|steel|motors?|engineering|works|polymers?|paper|chemicals?|tools|cement|ceramics|furniture|brothers|bros|emporium|centre|center|wholesale|retail|house)\b/i;
+function pbiGstinFix_(tok){
+  const t = String(tok || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if(t.length !== 15) return '';
+  const toD = { O:'0', Q:'0', D:'0', I:'1', L:'1', Z:'2', S:'5', B:'8', G:'6' }, toL = { '0':'O', '1':'I', '2':'Z', '5':'S', '8':'B', '6':'G' };
+  let o = '';
+  for(let i = 0; i < 15; i++){
+    const c = t[i];
+    if(i < 2 || (i >= 7 && i <= 10)) o += /\d/.test(c) ? c : (toD[c] || c);
+    else if(i < 7 || i === 11) o += /[A-Z]/.test(c) ? c : (toL[c] || c);
+    else if(i === 13) o += 'Z';
+    else o += c;
+  }
+  return /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(o) ? o : '';
+}
+function pbiFixed2_(lines, hdrAt, base){
+  const out = Object.assign({ billNo:'', date:'', party:'', gstin:'', state:'' }, base || {});
+  const own = String((firm_() || {}).gstin || '').toUpperCase(), ownName = lc_((firm_() || {}).name || '');
+  const text = lines.join('\n'), top = lines.slice(0, hdrAt > 0 ? hdrAt : Math.min(lines.length, 30));
+  // GSTIN: every 15-character piece, letters / digits repaired by position; a checksum-valid one wins, else the first
+  const cands = []; text.toUpperCase().split(/[\s:,;()]+/).forEach(t=>{ const g = pbiGstinFix_(t); if(g && g !== own && !cands.includes(g)) cands.push(g); });
+  const g = cands.find(x=>gstinValid_(x)) || cands[0];
+  if(g){ out.gstin = g; out.state = g.slice(0, 2); out.gstinAlt = cands.filter(x=>x !== g); }
+  // invoice number
+  let m = text.match(/(?:invoice|inv|bill|voucher)\s*(?:no|number|num|#)\b\.?\s*[:\-#]?\s*([A-Za-z0-9][A-Za-z0-9\/\-]{0,19})/i);
+  if(m && /\d/.test(m[1]) && !/^(date|dt|of|no)$/i.test(m[1])) out.billNo = m[1].toUpperCase();
+  if(!out.billNo){ const mm = top.join(' ').replace(/\/\s+/g, '/').replace(/\s+\//g, '/').match(/(?:^|[^A-Za-z0-9])([A-Za-z0-9]{1,8}(?:\/[A-Za-z0-9]{1,10}){2,})/); if(mm && /\d/.test(mm[1])) out.billNo = mm[1].toUpperCase(); }
+  // date
+  const dre = /(\d{1,2}\s*[\/\-.]\s*\d{1,2}\s*[\/\-.]\s*\d{2,4}|\d{1,2}[\-\s]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\-\s,]+\d{2,4})/i;
+  const dl = lines.find(l=>/date/i.test(l) && dre.test(l)) || lines.find(l=>dre.test(l)); if(dl){ out.date = dl.match(dre)[1].replace(/\s+/g, ''); }
+  // supplier name: the first business-looking line at the top; keep its leading run of clean words
+  const clean = l=>{ const w = l.replace(/[|\[\]{}]/g, ' ').split(/\s+/).filter(Boolean); const run = []; let started = false; for(const t of w){ const ok = /^[A-Z][A-Za-z.&'\-]*$/.test(t) || /^(?:&|and|of|M\/s)$/i.test(t) && started; const junk = /\d|[:()]/.test(t) || (/^[a-z]/.test(t) && t.length <= 5); if(ok && !junk){ run.push(t); started = true; } else if(started) break; } while(run.length && run[0].length <= 2 && !/\./.test(run[0])) run.shift(); while(run.length && run[run.length - 1].length <= 2 && !/\./.test(run[run.length - 1])) run.pop(); return run.join(' '); };
+  const bad = /invoice|tax\b|gstin|gst no|original|duplicate|triplicate|e-?way|phone|mobile|e-mail|email|address|bill to|ship|buyer|consignee|^\W*$|printed|recipient/i;
+  let nm = top.filter(l=>PBI_BIZ_RE_.test(l) && !/^\s*(buyer|bill to|ship to|consignee)/i.test(l)).map(clean).find(n=>n.length >= 4 && n.split(' ').length >= 2 && lc_(n) !== ownName);
+  if(!nm) nm = top.filter(l=>!bad.test(l)).map(clean).find(n=>n.length >= 5 && n.split(' ').length >= 2);
+  if(nm) out.party = nm.slice(0, 100);
+  return out;
+}
+
 </script>
 <script>
 /* =====================================================================================
@@ -12753,8 +12978,9 @@ function vbUnit_(t){
   return '';
 }
 const vbMoney_ = n=>String(Math.round((Number(n) || 0) * 100) / 100);
+const vbSkipAll_ = t=>/\b(all|sab|sabhi|sare|saare)\b/.test(' ' + vbLatin_(t).toLowerCase().replace(/[^a-z ]+/g, ' ') + ' ');
 const vbSame_ = t=>/\b(same|wahi|vahi|yahi|yehi|wahee|vahee|ye hi|yahee)\b/.test(' ' + vbLatin_(t).toLowerCase() + ' ');
-const vbSkip_ = t=>/\b(skip|chhodo|chodo|chhod|aage|agey|next|nahi hai|nahin hai|koi nahi|none)\b/.test(' ' + vbLatin_(t).toLowerCase().replace(/[^a-z ]+/g, ' ') + ' ');
+const vbSkip_ = t=>/\b(skip|skeep|chhodo|chodo|chhod|chor do|aage|agey|next|nahi hai|nahin hai|nahi|nahin|no|koi nahi|none|rehne do|rahne do|blank)\b/.test(' ' + vbLatin_(t).toLowerCase().replace(/[^a-z ]+/g, ' ') + ' ');
 
 /* ---------- speaking and listening ---------- */
 function vbSpeak_(text, done){
@@ -12841,7 +13067,7 @@ function vbRender_(){
     document.body.appendChild(p);
   }
   const $ = id=>document.getElementById(id), q = VB_.q || VB_.last;
-  $('vbTitle').textContent = S_('Voice Bill', 'वॉइस बिल');
+  $('vbTitle').textContent = VB_.kind === 'order' ? S_('Voice Order', 'वॉइस ऑर्डर') : S_('Voice Bill', 'वॉइस बिल');
   $('vbLang').textContent = VB_.lang === 'en' ? 'हिं' : 'EN'; $('vbLang').onclick = ()=>{ VB_.lang = VB_.lang === 'en' ? 'hi' : 'en'; try{ localStorage.setItem('ssa_vb_lang', VB_.lang); }catch(e){} vbRepeat_(); };
   $('vbMute').textContent = VB_.mute ? '🔇' : '🔊'; $('vbMute').onclick = ()=>{ VB_.mute = !VB_.mute; try{ speechSynthesis.cancel(); }catch(e){} vbRender_(); };
   $('vbQ').textContent = q ? q.text : ''; $('vbHeard').textContent = VB_.interim ? '… ' + VB_.interim : (VB_.heard ? '🗣 ' + VB_.heard : '');
@@ -12860,7 +13086,7 @@ function vbStop_(say){
   const p = document.getElementById('vbPanel'); if(p) p.remove();
   const fab = document.getElementById('vbFab'); if(fab) fab.style.display = '';
   VB_ = null;
-  if(say){ try{ const u = new SpeechSynthesisUtterance(was.lang === 'en' ? 'Voice bill stopped. You can continue by hand.' : 'वॉइस बिल बंद। आप हाथ से जारी रख सकते हैं।'); u.lang = was.lang === 'en' ? 'en-IN' : 'hi-IN'; speechSynthesis.speak(u); }catch(e){} }
+  if(say){ try{ const u = new SpeechSynthesisUtterance(was.kind === 'order' ? (was.lang === 'en' ? 'Voice order stopped. You can continue by hand.' : 'वॉइस ऑर्डर बंद। आप हाथ से जारी रख सकते हैं।') : (was.lang === 'en' ? 'Voice bill stopped. You can continue by hand.' : 'वॉइस बिल बंद। आप हाथ से जारी रख सकते हैं।')); u.lang = was.lang === 'en' ? 'en-IN' : 'hi-IN'; speechSynthesis.speak(u); }catch(e){} }
 }
 
 /* ---------- the bill conversation ---------- */
@@ -12919,7 +13145,28 @@ function vbAfterParty_(){
     return vbAsk_(S_('Which state is the supplier in?', 'सप्लायर किस राज्य में है?'), t=>{ const c = vbSame_(t) ? firm_().state : pbiStateCode_(vbLatin_(t)); if(!c) return vbTell_(S_('State not understood.', 'राज्य समझ नहीं आया।'), vbAfterParty_); d.partyState = c; acctCalc_(); acctForm_(); vbTell_(posLabel_(c), vbAfterParty_); });
   }
   if(d.kind === 'credit_note' || d.kind === 'debit_note') return vbAsk_(S_('Against which invoice number?', 'किस बिल नंबर के against?'), t=>{ if(!vbSkip_(t)) d.refNo = vbLatin_(t).toUpperCase().replace(/[^A-Z0-9\/\-]/g, '').slice(0, 20); d.refDate = d.refDate || d.date; acctForm_(); vbTell_(S_('Noted.', 'ठीक है।'), ()=>vbAskItem_(true)); }, { skip:true });
-  vbAskItem_(true);
+  vbAskExtras_(0);
+}
+
+/* ----- optional header boxes (every one can be skipped) ----- */
+function vbExtras_(){
+  const d = acctDraft_; if(d.kind === 'credit_note' || d.kind === 'debit_note') return [];
+  return [
+    { k:'vehicleNo', en:'Vehicle number', hi:'गाड़ी नंबर', up:true },
+    { k:'dispatchThrough', en:'Dispatch through, the transport or courier name', hi:'डिस्पैच किससे, ट्रांसपोर्ट या कूरियर का नाम' },
+    { k:'orderNo', en:'Order number', hi:'ऑर्डर नंबर', up:true },
+    { k:'otherRef', en:'Other or delivery reference', hi:'अन्य या डिलीवरी रेफरेंस' }
+  ];
+}
+function vbAskExtras_(n){
+  const L = vbExtras_(), d = acctDraft_;
+  if(n >= L.length) return vbAskItem_(true);
+  const e = L[n];
+  vbAsk_(S_('Tell me the ' + e.en + '. Say "skip" if you do not want to enter it. Say "skip all" to skip the remaining optional boxes.', e.hi + ' बताइए। भरना न हो तो "स्किप" बोलिए। बाकी सब वैकल्पिक बॉक्स छोड़ने के लिए "सब स्किप" बोलिए।'), t=>{
+    if(vbSkip_(t)){ if(vbSkipAll_(t)) return vbAskItem_(true); return vbAskExtras_(n + 1); }
+    let v = String(t).trim(); if(e.up) v = vbLatin_(v).toUpperCase().replace(/[^A-Z0-9\/\-]/g, ''); else v = vbClean_(v);
+    d[e.k] = v.slice(0, 40); acctForm_(); vbTell_(S_(e.en.split(',')[0] + ' ', e.hi.split(',')[0] + ' ') + v, ()=>vbAskExtras_(n + 1));
+  }, { skip:true });
 }
 
 /* ----- items ----- */
@@ -12941,7 +13188,15 @@ function vbItemMissing_(name){
 }
 function vbSetItem_(it){
   const i = vbLineIdx_(); VB_.cur = i; acctDraft_.lines[i].desc = it.name; acctApplyItem_(i, it);
-  vbTell_(S_('Item ', 'आइटम ') + it.name, ()=>vbAskQty_(i));
+  vbTell_(S_('Item ', 'आइटम ') + it.name, ()=>String(acctDraft_.lines[i].hsn || '').trim() ? vbAskQty_(i) : vbAskHsn_(i));
+}
+function vbAskHsn_(i){
+  vbAsk_(S_('Tell me the HSN code. Say "skip" if you do not want to enter it.', 'HSN कोड बताइए। भरना न हो तो "स्किप" बोलिए।'), t=>{
+    if(vbSkip_(t)) return vbAskQty_(i);
+    const s = omiDig_(t).replace(/[^0-9]/g, '');
+    if(s.length < 2 || s.length > 8){ vbTell_(S_('HSN has 2 to 8 digits. Please say it again, or say skip.', 'HSN में 2 से 8 अंक होते हैं। फिर से बोलिए, या स्किप बोलिए।'), ()=>vbAskHsn_(i)); return; }
+    acctDraft_.lines[i].hsn = s; acctForm_(); vbTell_('HSN ' + s.split('').join(' '), ()=>vbAskQty_(i));
+  }, { skip:true });
 }
 function vbAskQty_(i){
   vbAsk_(S_('How much quantity?', 'कितनी क्वांटिटी?'), t=>{
@@ -12963,7 +13218,7 @@ function vbAskRate_(i){
 }
 function vbAskDisc_(i){
   const l = acctDraft_.lines[i];
-  vbAsk_(S_('Discount percent? Say "no" if none.', 'डिस्काउंट कितने प्रतिशत? नहीं हो तो "नहीं" बोलिए।'), t=>{
+  vbAsk_(S_('Discount percent? Say "skip" if there is none.', 'डिस्काउंट कितने प्रतिशत? नहीं हो तो "स्किप" बोलिए।'), t=>{
     const n = vbNum_(t), y = vbYN_(t);
     if(n !== null && !(y === 'no' && n === null)){ if(n < 0 || n >= 100){ vbTell_(S_('Discount must be below 100.', 'डिस्काउंट 100 से कम होना चाहिए।'), ()=>vbAskDisc_(i)); return; } l.disc = n || ''; }
     else if(y === 'no' || vbSkip_(t) || n === 0) l.disc = '';
@@ -12976,11 +13231,18 @@ function vbAskDisc_(i){
 function vbMoreItems_(){
   vbAsk_(S_('Any more items? Say "yes", or say "no" to finish.', 'और कोई आइटम है? "हाँ" बोलिए, या "नहीं" बोलकर खत्म करिए।'), t=>{
     const y = vbYN_(t);
-    if(y === 'yes') vbAskItem_(false); else if(y === 'no') vbSummary_();
+    if(y === 'yes') vbAskItem_(false); else if(y === 'no') vbSummary_(false);
     else vbItemHeard_(t);            // the person simply said the next item name
   });
 }
-function vbSummary_(){
+function vbAskNarr_(){
+  vbAsk_(S_('Narration or note for the bill? Say "skip" if none.', 'बिल के लिए नैरेशन या नोट? न हो तो "स्किप" बोलिए।'), t=>{
+    if(!vbSkip_(t)){ acctDraft_.note = String(t).trim().slice(0, 200); acctForm_(); }
+    vbSummary_(true);
+  }, { skip:true });
+}
+function vbSummary_(asked){
+  if(!asked && !VB_.narrDone){ VB_.narrDone = true; return vbAskNarr_(); }
   const d = acctDraft_; d.lines = d.lines.filter(l=>String(l.desc || '').trim()); if(!d.lines.length){ acctAddLine_(); return vbAskItem_(true); }
   acctCalc_(); acctForm_();
   const qty = d.lines.reduce((t, l)=>t + (Number(l.qty) || 0), 0);
@@ -13155,6 +13417,7 @@ function pbiFab_(){
   b.innerHTML = '📥 ' + BT_('Import Bills', 'बिल इम्पोर्ट'); b.onclick = ()=>{ const ov2 = document.getElementById('acctOv'); if(ov2) ov2.remove(); pbiOpen_(); };
   ov.appendChild(b);
 }
+
 
 </script>
 <script>
@@ -13353,7 +13616,10 @@ async function omiDocTables_(file, say){
       say(BT_('Reading the form with OCR (page ', 'OCR से फॉर्म पढ़ रहे हैं (पेज ') + (i + 1) + '/' + cvs.length + ')… ' + BT_('first time it also downloads the language data, so please wait', 'पहली बार भाषा का डेटा भी डाउनलोड होता है, कृपया रुकें'));
       await w.setParameters({ tessedit_pageseg_mode:'6', preserve_interword_spaces:'1' });
       const r = await w.recognize(cvs[i]);
-      ((r && r.data && r.data.words) || []).forEach(x=>{ const t = String(x.text || '').replace(/[|_]/g, ' ').trim(); if(!t || (x.confidence !== undefined && x.confidence < 20)) return; out.push({ t, x0:x.bbox.x0, x1:x.bbox.x1, y0:x.bbox.y0 + off, y1:x.bbox.y1 + off }); });
+      const push = (x, ln)=>{ const t = String(x.text || '').replace(/[|_]/g, ' ').trim(); if(!t || (x.confidence !== undefined && x.confidence < 3)) return; out.push({ t, x0:x.bbox.x0, x1:x.bbox.x1, y0:x.bbox.y0 + off, y1:x.bbox.y1 + off, ln }); };
+      const ld = (r && r.data && r.data.lines) || [];
+      if(ld.length && ld.some(L=>L.words && L.words.length)) ld.forEach((L, li)=>(L.words || []).forEach(x=>push(x, i + '_' + li)));
+      else ((r && r.data && r.data.words) || []).forEach(x=>push(x));
       off += cvs[i].height + 60;
     }
     return out;
@@ -13369,7 +13635,7 @@ async function omiDocTables_(file, say){
     if(chars < 25){ const cvs = []; for(let i = 0; i < pages.length; i++){ const vp = pages[i].getViewport({ scale:2.2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await pages[i].render({ canvasContext:c.getContext('2d'), viewport:vp }).promise; cvs.push(await pbiPrepCanvas_(c)); } words = await ocr(cvs); O_.ocr = true; }
   } else { say(BT_('Preparing the photo…', 'फोटो तैयार कर रहे हैं…')); words = await ocr([await pbiPrepCanvas_(file)]); O_.ocr = true; }
   if(!words.length) throw new Error(BT_('No text could be read from this file.', 'इस फाइल से कोई लिखावट नहीं पढ़ी जा सकी।'));
-  const g = pbiWordsToRows_(words);
+  const g = pbiWordsToRows_(pbiFlatten_(words));
   return [{ name:file.name, rows:g.rows.map(r=>r.map(c=>omiStr_(c))) }];
 }
 
@@ -13599,6 +13865,146 @@ function omiApply_(){
   omiClose_(); render();
   const m = document.getElementById('bookMsg');
   if(m) m.innerHTML = `<div class="msg ok">${BT_(added + ' line(s) added from the order form - please check them before saving.' + (skipped ? ' ' + skipped + ' already-ordered line(s) skipped.' : ''), added + ' लाइन ऑर्डर फॉर्म से जुड़ीं - सेव करने से पहले जांच लें।' + (skipped ? ' ' + skipped + ' पहले से ऑर्डर वाली लाइन छोड़ी गईं।' : ''))}</div>`;
+}
+
+</script>
+<script>
+/* =====================================================================================
+   VOICE ORDER (guided)  - the app asks one question at a time, the person answers,
+   and the Order form fills itself. Same engine as Voice Bill (vb.js).
+   Required: customer, brand, design no., size, quantity.   Optional (can say "skip"): city, colour, price.
+   ===================================================================================== */
+function voNames_(listId, key){ const s = new Set(omiList_(listId)); (typeof bookings !== 'undefined' ? bookings : []).forEach(b=>{ if(b && b[key]) s.add(String(b[key])); }); return Array.from(s); }
+function voTitle_(s){ return String(s || '').trim().replace(/\s+/g, ' ').replace(/(^|\s)([a-z])/g, (m, a, b)=>a + b.toUpperCase()); }
+function voRefresh_(){ try{ if(typeof currentTab !== 'undefined' && currentTab === 'book') render(); }catch(e){} }
+function voStart_(){
+  if(VB_) vbStop_(false);
+  VB_ = { on:true, lang:vbLangPref_(), mute:false, spk:0, log:[], retry:0, q:null, last:null, kind:'order', items:0 };
+  window.VO_ = { lines:0, qty:0, designs:0 };
+  vbRender_();
+  vbTell_(S_('Voice order started. Say "stop" any time to stop.', 'वॉइस ऑर्डर शुरू हो गया है। कभी भी रोकना हो तो "बंद करो" बोलिए।'), voAskCust_);
+}
+/* generic "name from a saved list" step: exact -> use, close -> confirm, unknown -> confirm it is new */
+function voPickName_(o){
+  const names = voNames_(o.list, o.key);
+  const ask = ()=>vbAsk_(o.q(), t=>{
+    const name = voTitle_(vbClean_(t)); if(!name) return ask();
+    const c = vbCompact_(name), best = names.length ? vbBest_(names, name) : null;
+    if(best && best.exact) return o.done(best.name, false);
+    const pre = c.length >= 3 ? names.filter(n=>vbCompact_(n).startsWith(c)) : [];
+    const guess = pre.length ? pre[0] : (best && best.sim >= 0.75 ? best.name : '');
+    if(guess) return vbAsk_(S_('Do you mean ', 'क्या आप ') + guess + S_('?', ' कह रहे हैं?'), a=>{ const y = vbYN_(a); if(y === 'yes') o.done(guess, false); else if(y === 'no') vbAsk_(name + S_(' is not in your list. A new one will be created with this name. Is that correct?', ' आपकी लिस्ट में नहीं है। इसी नाम से नया बनेगा। क्या यह सही है?'), b=>{ const z = vbYN_(b); if(z === 'yes') o.done(name, true); else ask(); }); else ask(); });
+    vbAsk_(name + S_(' is not in your list. A new one will be created with this name. Is that correct?', ' आपकी लिस्ट में नहीं है। इसी नाम से नया बनेगा। क्या यह सही है?'), b=>{ const z = vbYN_(b); if(z === 'yes') o.done(name, true); else if(z === 'no') ask(); else vbTell_(S_('Please say yes or no.', 'कृपया हाँ या नहीं बोलिए।'), ask); });
+  });
+  const cur = o.cur();
+  if(cur) vbAsk_(o.have(cur), t=>{ const y = vbYN_(t); if(y === 'yes') o.done(cur, false); else ask(); });
+  else ask();
+}
+function voAskCust_(){
+  voPickName_({ list:'customerList', key:'customerName', cur:()=>String(draftCustomer || '').trim(),
+    q:()=>S_('Tell me the customer name.', 'कस्टमर का नाम बताइए।'),
+    have:c=>S_('The customer is ', 'कस्टमर ') + c + S_('. Is it correct? Say yes, or say the new name.', ' है। क्या यह सही है? हाँ बोलिए, या नया नाम बताइए।'),
+    done:(name, isNew)=>{ draftCustomer = name; if(!isNew) draftCity = ''; voRefresh_(); vbTell_(S_('Customer ', 'कस्टमर ') + name, ()=>isNew ? voAskCity_() : voAskBrand_()); } });
+}
+function voAskCity_(){
+  vbAsk_(S_('Tell me the city. Say "skip" if you do not want to enter it.', 'शहर का नाम बताइए। भरना न हो तो "स्किप" बोलिए।'), t=>{
+    if(vbSkip_(t)){ draftCity = ''; voRefresh_(); return voAskBrand_(); }
+    draftCity = voTitle_(vbClean_(t)); voRefresh_(); vbTell_(S_('City ', 'शहर ') + draftCity, voAskBrand_);
+  }, { skip:true });
+}
+function voAskBrand_(){
+  voPickName_({ list:'brandList', key:'brand', cur:()=>String(draftBrand || '').trim(),
+    q:()=>S_('Tell me the brand name.', 'ब्रांड का नाम बताइए।'),
+    have:c=>S_('The brand is ', 'ब्रांड ') + c + S_('. Is it correct? Say yes, or say the new brand.', ' है। क्या यह सही है? हाँ बोलिए, या नया ब्रांड बताइए।'),
+    done:(name)=>{ draftBrand = name; voRefresh_(); vbTell_(S_('Brand ', 'ब्रांड ') + name, ()=>voAskDesign_(true)); } });
+}
+/* ----- one design at a time ----- */
+function voDesignOf_(t){
+  let s = omiDig_(t).trim();
+  if(/\d/.test(s)) return s.toUpperCase().replace(/\s+/g, '').replace(/[^A-Z0-9ऀ-ॿ\-\/.]/g, '').slice(0, 20);
+  const n = vbNum_(s); if(n !== null) return String(n);
+  return vbLatin_(s).toUpperCase().replace(/[^A-Z0-9\-\/]/g, '').slice(0, 20);
+}
+function voAskDesign_(first){
+  vbAsk_(first ? S_('Tell me the first design number.', 'पहला डिज़ाइन नंबर बताइए।') : S_('Tell me the next design number.', 'अगला डिज़ाइन नंबर बताइए।'), t=>{
+    const d = voDesignOf_(t);
+    if(!d){ vbTell_(S_('Design number not understood. Please say it again.', 'डिज़ाइन नंबर समझ नहीं आया। फिर से बोलिए।'), ()=>voAskDesign_(first)); return; }
+    VO_.cur = { design:d, cols:[''], sizes:[], qty:0, price:'', unit:(typeof unitFix_ === 'function' ? unitFix_() : 'set') };
+    vbTell_(S_('Design ', 'डिज़ाइन ') + d.split('').join(' '), voAskColour_);
+  });
+}
+function voAskColour_(){
+  vbAsk_(S_('Tell me the colour. Say "skip" if there is no colour.', 'कलर बताइए। कलर न हो तो "स्किप" बोलिए।'), t=>{
+    if(vbSkip_(t)){ VO_.cur.cols = ['']; return voAskSize_(); }
+    const list = parseColourList_(t.replace(/[०-९]/g, c=>'०१२३४५६७८९'.indexOf(c))).map(omiColour_).filter(Boolean);
+    if(!list.length){ vbTell_(S_('Colour not understood.', 'कलर समझ नहीं आया।'), voAskColour_); return; }
+    VO_.cur.cols = list; vbTell_(S_('Colour ', 'कलर ') + list.join(S_(' and ', ' और ')), voAskSize_);
+  }, { skip:true });
+}
+function voSizesOf_(t){
+  let s = omiDig_(t).toLowerCase().replace(/(\d+)\s*(?:by|बाय|slash|स्लैश|to|टू|से|se|-)\s*(\d+)/g, '$1/$2'); const toks = [], bad = [];
+  s.split(/[\s,;]+/).filter(Boolean).forEach(w=>{
+    if(/^\d{1,2}m?(\/\d{1,2})?$/.test(w)) toks.push(w);
+    else if(/^(xxs|xs|s|m|l|xl|xxl|xxxl|free|fs)$/.test(w)) toks.push(w.toUpperCase());
+    else { const n = vbNum_(w); if(n !== null && n > 0 && n < 100) toks.push(String(n)); else if(!/^(aur|and|और|size|साइज|साइज़)$/.test(w)) bad.push(w); }
+  });
+  return { toks, bad };
+}
+function voAskSize_(){
+  vbAsk_(S_('Tell me the size, for example 20 by 24, or 20 24 26 30 for many sizes.', 'साइज़ बताइए, जैसे 20 बाय 24, या कई साइज़ हों तो 20 24 26 30।'), t=>{
+    const r = voSizesOf_(t);
+    if(!r.toks.length || r.bad.length){ vbTell_(S_('Size not understood. Please say it again.', 'साइज़ समझ नहीं आया। फिर से बोलिए।'), voAskSize_); return; }
+    const sizes = voiceSizes_(r.toks, draftBrand || ''); VO_.cur.sizes = sizes;
+    vbTell_(S_('Size ', 'साइज़ ') + sizes.join(', '), voAskQty_);
+  });
+}
+function voAskQty_(){
+  const many = VO_.cur.sizes.length > 1;
+  vbAsk_(many ? S_('How much quantity for each size? You can say for example 2 sets.', 'हर साइज़ की कितनी क्वांटिटी? जैसे 2 सेट बोल सकते हैं।') : S_('How much quantity? You can say for example 2 sets.', 'कितनी क्वांटिटी? जैसे 2 सेट बोल सकते हैं।'), t=>{
+    const n = vbNum_(t); if(!(n > 0)){ vbTell_(S_('Quantity not understood. Say a number.', 'क्वांटिटी समझ नहीं आई। कोई संख्या बोलिए।'), voAskQty_); return; }
+    const u = vbUnit_(t); if(u && typeof unitsEnabled_ === 'function' && unitsEnabled_().includes(u)) VO_.cur.unit = u;
+    VO_.cur.qty = Math.round(n); vbTell_(S_('Quantity ', 'क्वांटिटी ') + VO_.cur.qty + ' ' + unitUi_(VO_.cur.unit), voAskPrice_);
+  });
+}
+function voAskPrice_(){
+  vbAsk_(S_('Tell me the price. Say "skip" if you do not want to enter it.', 'रेट बताइए। भरना न हो तो "स्किप" बोलिए।'), t=>{
+    if(vbSkip_(t)){ VO_.cur.price = ''; return voCommit_(); }
+    const n = vbNum_(t); if(n === null || n < 0){ vbTell_(S_('Price not understood. Say a number, or say skip.', 'रेट समझ नहीं आया। कोई संख्या बोलिए, या स्किप बोलिए।'), voAskPrice_); return; }
+    VO_.cur.price = String(n); vbTell_(S_('Price ', 'रेट ') + vbMoney_(n) + S_(' rupees', ' रुपये'), voCommit_);
+  }, { skip:true });
+}
+function voCommit_(){
+  const c = VO_.cur, cust = effectiveCustomerName_ ? ((draftCustomer || '') + (draftCity && !normKey_(draftCustomer).endsWith(normKey_(draftCity)) ? ' ' + draftCity : '')).trim() : draftCustomer;
+  const added = [], dups = [];
+  c.cols.forEach(col=>c.sizes.forEach(sz=>{
+    if(findCartDuplicate_(c.design, col, sz) || (cust && draftBrand && findSavedDuplicate_(cust, draftBrand, c.design, col, sz))){ dups.push(c.design + (col ? ' ' + col : '') + ' ' + sz); return; }
+    let e = draftCart.find(d=>d.designNumber === c.design && (d.colour || '') === col);
+    if(!e){ e = { designNumber:c.design, colour:col, sizes:[] }; draftCart.push(e); }
+    e.sizes.push({ size:sz, qty:c.qty, price:c.price, unit:c.unit }); added.push(sz); VO_.lines++; VO_.qty += c.qty;
+  }));
+  if(added.length) VO_.designs++;
+  voRefresh_(); VO_.cur = null;
+  const msg = (added.length ? S_('Design added. ', 'डिज़ाइन जुड़ गया। ') : '') + (dups.length ? S_('Already ordered, skipped: ', 'पहले से ऑर्डर है, छोड़ा: ') + dups.join(', ') + '. ' : '');
+  vbTell_(msg, voMore_);
+}
+function voMore_(){
+  vbAsk_(S_('Any more designs? Say "yes", or say "no" to finish.', 'और कोई डिज़ाइन है? "हाँ" बोलिए, या "नहीं" बोलकर खत्म करिए।'), t=>{
+    const y = vbYN_(t);
+    if(y === 'yes') voAskDesign_(false); else if(y === 'no') voSummary_();
+    else { const d = voDesignOf_(t); if(d && /\d/.test(d)) { VO_.cur = { design:d, cols:[''], sizes:[], qty:0, price:'', unit:unitFix_() }; vbTell_(S_('Design ', 'डिज़ाइन ') + d.split('').join(' '), voAskColour_); } else voMore_(); }
+  });
+}
+function voSummary_(){
+  if(!draftCart.length){ vbTell_(S_('Nothing has been added to the order yet.', 'अभी ऑर्डर में कुछ जुड़ा नहीं है।'), ()=>voAskDesign_(true)); return; }
+  const lines = draftCart.reduce((n, d)=>n + d.sizes.length, 0), qty = draftCart.reduce((n, d)=>n + d.sizes.reduce((a, s)=>a + (Number(s.qty) || 0), 0), 0);
+  vbAsk_(S_('The order is ready. Customer ' + draftCustomer + ', brand ' + draftBrand + ', ' + draftCart.length + ' designs, ' + lines + ' lines, total quantity ' + qty + '. Do you want to save the order?', 'ऑर्डर तैयार है। कस्टमर ' + draftCustomer + ', ब्रांड ' + draftBrand + ', ' + draftCart.length + ' डिज़ाइन, ' + lines + ' लाइन, कुल क्वांटिटी ' + qty + '। क्या आप ऑर्डर सेव करना चाहते हैं?'), async t=>{
+    const y = vbYN_(t);
+    if(y === 'no') return vbTell_(S_('Order not saved. You can change it by hand.', 'ऑर्डर सेव नहीं किया। आप इसे हाथ से बदल सकते हैं।'), ()=>vbStop_(false));
+    if(y !== 'yes') return voSummary_();
+    try{ await saveOrder(); }catch(e){ console.error(e); }
+    if(!draftCart.length) vbTell_(S_('The order is saved.', 'ऑर्डर सेव हो गया।'), ()=>vbStop_(false));
+    else vbTell_(S_('The order was not saved. Please check the message on the screen.', 'ऑर्डर सेव नहीं हुआ। कृपया स्क्रीन का संदेश देखें।'), ()=>vbStop_(false));
+  });
 }
 
 </script>
