@@ -12685,7 +12685,7 @@ async function pbiReadDoc_(file, say){
   const geo = ()=>pbiTidyGrid_(g.rows, pbiProf_());
   let t = null, sem = null;
   if(ocr){ sem = pbiSemantic_(tl); if(sem) t = { rows:sem.rows, hdr:sem.hdr }; else { t = geo(); if(t.hdr < 0) t = null; } }
-  else { t = geo(); if(t.hdr < 0){ sem = pbiSemantic_(tl); t = sem ? { rows:sem.rows, hdr:sem.hdr } : null; } }
+  else { sem = pbiSemantic_(tl); if(sem) t = { rows:sem.rows, hdr:sem.hdr }; else { t = geo(); if(t.hdr < 0) t = null; } }
   if(!t){
     const head = ['Sr. No.', 'Item Name', 'HSN Code', 'GST Rate', 'Quantity', 'Rate', 'Discount Rate'];
     return { rows:[head, ['1', '', '', '', '', '', ''], ['2', '', '', '', '', '', '']], hdr:0, fixed:pbiFixed2_(tl, hl, null), ocr, manual:true,
@@ -12751,10 +12751,10 @@ function pbiItemLine_(raw){
   const tail = tk.slice(hsn ? di + 1 : di);
   let gst = '', disc = '', qty = NaN, unit = '', rate = NaN, amt = NaN, qIdx = -1;
   // quantity: "4NOS" glued, or a number followed by a unit word, or the first plain number
-  tail.forEach((t, i)=>{ if(qIdx >= 0) return; const g = t.match(PBI_QTYU_TOK_); if(g){ qty = parseFloat(g[1]); unit = g[2]; qIdx = i; } else if(/^\d+(?:\.\d+)?$/.test(t) && PBI_UNIT_TOK_.test(tail[i + 1] || '')){ qty = parseFloat(t); unit = tail[i + 1]; qIdx = i; } });
+  tail.forEach((t, i)=>{ if(qIdx >= 0) return; const g = t.match(PBI_QTYU_TOK_); if(g){ qty = parseFloat(g[1]); unit = g[2]; qIdx = i; } else if(/^\d[\d,]*(?:\.\d+)?$/.test(t) && PBI_UNIT_TOK_.test(tail[i + 1] || '')){ qty = parseFloat(t.replace(/,/g, '')); unit = tail[i + 1]; qIdx = i; } });
   const pcts = []; tail.forEach((t, i)=>{ const p = t.match(/^(\d{1,2}(?:\.\d+)?)%\W?$/); if(p) pcts.push({ v:parseFloat(p[1]), i }); });
   pcts.forEach(p=>{ if(qIdx >= 0 && p.i > qIdx) { if(disc === '') disc = p.v; } else if(gst === '') gst = p.v; else if(disc === '') disc = p.v; });
-  const money = []; tail.forEach((t, i)=>{ if(PBI_MONEY_TOK_.test(t)) money.push({ v:pbiMoney_(t), i }); });
+  const money = []; tail.forEach((t, i)=>{ if(i !== qIdx && PBI_MONEY_TOK_.test(t)) money.push({ v:pbiMoney_(t), i }); });
   if(money.length){ amt = money[money.length - 1].v; if(money.length >= 2) rate = money[money.length - 2].v; }
   if(qIdx < 0){      // no unit given: the plain integer in front of the rate
     const ints = []; tail.forEach((t, i)=>{ if(/^\d{1,6}(?:\.\d+)?$/.test(t)) ints.push({ v:parseFloat(t), i }); });
@@ -12794,6 +12794,12 @@ function pbiSemantic_(lines){
     if(items.length && /^[\d.,() \-]+$/.test(cl)) break;       // the sub-total line under the items
   }
   if(!items.length) return null;
+  // GST rate not printed on the item line: take it from the tax summary table (HSN  taxable  18%  tax ...)
+  if(items.some(x=>x.gst === '')){
+    const byHsn = {}, all = new Set();
+    lines.forEach(l=>{ const c = pbiCleanLine_(l), m = c.match(/^(\d{4,8})\s.*?(\d{1,2}(?:\.\d+)?)%/); if(m){ byHsn[m[1]] = parseFloat(m[2]); all.add(parseFloat(m[2])); } });
+    items.forEach(x=>{ if(x.gst === ''){ if(x.hsn && byHsn[x.hsn] !== undefined) x.gst = byHsn[x.hsn]; else if(all.size === 1) x.gst = Array.from(all)[0]; } });
+  }
   const hasGst = items.some(x=>x.gst !== ''), hasDisc = items.some(x=>x.disc !== ''), hasHsn = items.some(x=>x.hsn), hasUnit = items.some(x=>x.unit), hasRate = items.some(x=>!isNaN(x.rate));
   // does "Amount" mean taxable value (before GST) or total (with GST)?  decide from the arithmetic
   let tx = 0, tt = 0; items.forEach(x=>{ if(isNaN(x.amt) || isNaN(x.rate) || !x.qty) return; const e = x.qty * x.rate * (1 - (Number(x.disc) || 0) / 100); if(Math.abs(e - x.amt) <= Math.max(1, x.amt * 0.01)) tx++; else if(x.gst !== '' && Math.abs(e * (1 + x.gst / 100) - x.amt) <= Math.max(1, x.amt * 0.01)) tt++; });
@@ -12832,14 +12838,19 @@ function pbiFixed2_(lines, hdrAt, base){
   const g = cands.find(x=>gstinValid_(x)) || cands[0];
   if(g){ out.gstin = g; out.state = g.slice(0, 2); out.gstinAlt = cands.filter(x=>x !== g); }
   // invoice number
+  const noRe = /^[A-Za-z]{1,8}[\/-][A-Za-z0-9]{1,10}(?:[\/-][A-Za-z0-9]{1,10})+$/, isDt = t=>/^\d{1,2}[\/-][A-Za-z]{3,9}[\/-]\d{2,4}$/.test(t) || /^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}$/.test(t);
+  const candIn = l=>String(l || '').split(/\s+/).map(t=>t.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')).find(t=>noRe.test(t) && /\d/.test(t) && !isDt(t) && !/^udyam/i.test(t) && !pbiGstinFix_(t));
   let m = text.match(/(?:invoice|inv|bill|voucher)\s*(?:no|number|num|#)\b\.?\s*[:\-#]?\s*([A-Za-z0-9][A-Za-z0-9\/\-]{0,19})/i);
-  if(m && /\d/.test(m[1]) && !/^(date|dt|of|no)$/i.test(m[1])) out.billNo = m[1].toUpperCase();
-  if(!out.billNo){ const mm = top.join(' ').replace(/\/\s+/g, '/').replace(/\s+\//g, '/').match(/(?:^|[^A-Za-z0-9])([A-Za-z0-9]{1,8}(?:\/[A-Za-z0-9]{1,10}){2,})/); if(mm && /\d/.test(mm[1])) out.billNo = mm[1].toUpperCase(); }
+  if(m && /\d/.test(m[1]) && !/^(date|dt|of|no)$/i.test(m[1]) && !isDt(m[1])) out.billNo = m[1].toUpperCase();
+  if(!out.billNo){ for(let i = 1; i < Math.min(lines.length, 40) && !out.billNo; i++) if(/(?:invoice|bill|voucher)\s*(?:no|number)/i.test(lines[i - 1])){ const c = candIn(lines[i]); if(c) out.billNo = c.toUpperCase(); } }
+  if(!out.billNo){ const mm = top.join(' ').replace(/\/\s+/g, '/').replace(/\s+\//g, '/').match(/(?:^|[^A-Za-z0-9])([A-Za-z0-9]{1,8}(?:\/[A-Za-z0-9]{1,10}){2,})/); if(mm && /\d/.test(mm[1]) && !isDt(mm[1])) out.billNo = mm[1].toUpperCase(); }
   // date
   const dre = /(\d{1,2}\s*[\/\-.]\s*\d{1,2}\s*[\/\-.]\s*\d{2,4}|\d{1,2}[\-\s]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\-\s,]+\d{2,4})/i;
-  const dl = lines.find(l=>/date/i.test(l) && dre.test(l)) || lines.find(l=>dre.test(l)); if(dl){ out.date = dl.match(dre)[1].replace(/\s+/g, ''); }
+  const okD = s=>{ const m1 = s.replace(/\s+/g, '').match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/); if(m1) return +m1[1] >= 1 && +m1[1] <= 31 && +m1[2] >= 1 && +m1[2] <= 12; return /[a-z]{3}/i.test(s); };
+  const dmatch = l=>{ const g = new RegExp(dre.source, 'ig'); let x; while((x = g.exec(l))){ if(okD(x[1])) return x[1].replace(/\s+/g, ''); } return ''; };
+  for(const l of lines.filter(l=>/date/i.test(l)).concat(lines)){ const d0 = dmatch(l); if(d0){ out.date = d0; break; } }
   // supplier name: the first business-looking line at the top; keep its leading run of clean words
-  const clean = l=>{ const w = l.replace(/[|\[\]{}]/g, ' ').split(/\s+/).filter(Boolean); const run = []; let started = false; for(const t of w){ const ok = /^[A-Z][A-Za-z.&'\-]*$/.test(t) || /^(?:&|and|of|M\/s)$/i.test(t) && started; const junk = /\d|[:()]/.test(t) || (/^[a-z]/.test(t) && t.length <= 5); if(ok && !junk){ run.push(t); started = true; } else if(started) break; } while(run.length && run[0].length <= 2 && !/\./.test(run[0])) run.shift(); while(run.length && run[run.length - 1].length <= 2 && !/\./.test(run[run.length - 1])) run.pop(); return run.join(' '); };
+  const clean = l=>{ const w = l.replace(/[|\[\]{}]/g, ' ').split(/\s+/).filter(Boolean); const run = []; let started = false; for(const t of w){ const ok = (/^[A-Z][A-Za-z.&'\-]*$/.test(t) || /^(?:&|and|of|M\/s)$/i.test(t) && started) && !/^(invoice|dated?|delivery|mode|reference|buyer|buyer's|consignee|tax|bill|gstin|state|contact|ph|phone|mob|date|no\.?|ship|order|dispatch|terms|original)$/i.test(t); const junk = /\d|[:()]/.test(t) || (/^[a-z]/.test(t) && t.length <= 5); if(ok && !junk){ run.push(t); started = true; } else if(started) break; } while(run.length && run[0].length <= 2 && !/\./.test(run[0])) run.shift(); while(run.length && run[run.length - 1].length <= 2 && !/\./.test(run[run.length - 1])) run.pop(); return run.join(' '); };
   const bad = /invoice|tax\b|gstin|gst no|original|duplicate|triplicate|e-?way|phone|mobile|e-mail|email|address|bill to|ship|buyer|consignee|^\W*$|printed|recipient/i;
   let nm = top.filter(l=>PBI_BIZ_RE_.test(l) && !/^\s*(buyer|bill to|ship to|consignee)/i.test(l)).map(clean).find(n=>n.length >= 4 && n.split(' ').length >= 2 && lc_(n) !== ownName);
   if(!nm) nm = top.filter(l=>!bad.test(l)).map(clean).find(n=>n.length >= 5 && n.split(' ').length >= 2);
