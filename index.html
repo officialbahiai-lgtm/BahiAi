@@ -7875,7 +7875,7 @@ function gstr1Build_(invs, firm, from, to){
 }
 
 /* ---------------------------- GSTR-3B workings ---------------------------- */
-function gstr3bBuild_(invs, firm, from, to){
+function gstr3bBuild_(invs, firm, from, to, vchs){
   const z = ()=>({ taxable:0, igst:0, cgst:0, sgst:0 });
   const add = (o, taxable, i, c, s)=>{ o.taxable = round2_(o.taxable + taxable); o.igst = round2_(o.igst + i); o.cgst = round2_(o.cgst + c); o.sgst = round2_(o.sgst + s); };
   const R = { t31a:z(), t31c:z(), t31d:z(), t32:{}, t4a3:z(), t4a5:z(), t4b:z(), t5:{ inter:0, intra:0 }, warnings:[] };
@@ -7895,11 +7895,30 @@ function gstr3bBuild_(invs, firm, from, to){
       if(nilTv) R.t5[inv.intra ? 'intra' : 'inter'] = round2_(R.t5[inv.intra ? 'intra' : 'inter'] + nilTv);
     }
   });
+  // RCM booked through Journal vouchers: Dr lines on ledgers marked "RCM applicable = Yes" (taxable value = amount, tax = ledger's RCM rate)
+  R.rcmJournal = [];
+  (vchs || (typeof acctVouchers !== 'undefined' ? acctVouchers : [])).filter(v=>v.kind === 'journal' && v.status !== 'cancelled' && inPeriod_(v, from, to)).forEach(v=>{
+    const net = {};
+    (v.lines || []).forEach(l=>{ const k = lc_(l.ledger); if(!k) return; net[k] = (net[k] || { name:l.ledger, amt:0 }); net[k].amt = round2_(net[k].amt + (Number(l.dr) || 0) - (Number(l.cr) || 0)); });
+    Object.keys(net).forEach(k=>{
+      const par = acctParties.find(p=>lc_(p.name) === k), m = par || lgMeta_(k);
+      if(!m || m.rcm !== 'yes' || !(net[k].amt > 0)) return;
+      const rate = Number(m.rcmRate) > 0 ? Number(m.rcmRate) : 18, tv = net[k].amt, tax = round2_(tv * rate / 100);
+      const inter = !!(par && par.state && firm.state && par.state !== firm.state);
+      const c = inter ? 0 : round2_(tax / 2), sg = inter ? 0 : round2_(tax - round2_(tax / 2)), ig = inter ? tax : 0;
+      add(R.t31d, tv, ig, c, sg);
+      if(firm.type === 'regular') add(R.t4a3, 0, ig, c, sg);
+      R.rcmJournal.push({ no:v.no, date:v.date, ledger:net[k].name, taxable:tv, rate, tax });
+      R.warnings.push(`Journal ${v.no}: RCM on "${net[k].name}" - taxable ${tv}, GST @${rate}% = ${tax} added to 3.1(d) and ITC 4A(3). Check the supplier is unregistered / RCM applies.`);
+    });
+  });
   const liab = { igst:round2_(R.t31a.igst + R.t31d.igst), cgst:round2_(R.t31a.cgst + R.t31d.cgst), sgst:round2_(R.t31a.sgst + R.t31d.sgst) };
   const itc = { igst:round2_(R.t4a3.igst + R.t4a5.igst - R.t4b.igst), cgst:round2_(R.t4a3.cgst + R.t4a5.cgst - R.t4b.cgst), sgst:round2_(R.t4a3.sgst + R.t4a5.sgst - R.t4b.sgst) };
   // utilisation order: IGST credit -> IGST, CGST, SGST ; CGST credit -> CGST, IGST ; SGST credit -> SGST, IGST
-  const L = { ...liab }, C = { ...itc }, use = (from, targets)=>{ targets.forEach(t=>{ const u = Math.min(C[from], L[t]); C[from] = round2_(C[from] - u); L[t] = round2_(L[t] - u); }); };
+  const L = { igst:R.t31a.igst, cgst:R.t31a.cgst, sgst:R.t31a.sgst }, C = { ...itc }, use = (from, targets)=>{ targets.forEach(t=>{ const u = Math.min(C[from], L[t]); C[from] = round2_(C[from] - u); L[t] = round2_(L[t] - u); }); };
   use('igst', ['igst', 'cgst', 'sgst']); use('cgst', ['cgst', 'igst']); use('sgst', ['sgst', 'igst']);
+  R.rcmCash = { igst:R.t31d.igst, cgst:R.t31d.cgst, sgst:R.t31d.sgst };   // RCM tax can only be paid in cash, never from ITC
+  L.igst = round2_(L.igst + R.rcmCash.igst); L.cgst = round2_(L.cgst + R.rcmCash.cgst); L.sgst = round2_(L.sgst + R.rcmCash.sgst);
   R.liability = liab; R.itc = itc; R.payable = L; R.itcCarry = C;
   return R;
 }
@@ -8516,7 +8535,8 @@ function finEntries_(){
 }
 function finEntriesRaw_(){      // every sale / purchase / voucher turned into plain debit-credit lines
   const f = firm_(), E = [], O = finOpening_();
-  const push = (date, name, grp, dr, cr)=>{ dr = r2_(dr); cr = r2_(cr); if(dr || cr) E.push({ date, name, grp, dr, cr }); };
+  let ctx = null;
+  const push = (date, name, grp, dr, cr)=>{ dr = r2_(dr); cr = r2_(cr); if(dr || cr) E.push({ date, name, grp, dr, cr, type:ctx ? ctx.type : 'Opening', no:ctx ? ctx.no : '', note:ctx ? ctx.note : '' }); };
   const START = '0000-00-00';
   push(START, 'Cash', 'cash', O.cash, 0); push(START, 'Bank', 'bank', O.bank, 0); push(START, 'Fixed assets', 'fixed', O.fixed, 0);
   push(START, 'Opening stock', 'ostock', O.stock, 0); push(START, 'Loans', 'loan', 0, O.loans);
@@ -8526,6 +8546,7 @@ function finEntriesRaw_(){      // every sale / purchase / voucher turned into p
   const claimOk = f.type === 'regular';
   acctInvoices.forEach(inv=>{
     if(!inv || inv.status === 'cancelled') return;
+    ctx = { type:KIND_LABEL_[inv.kind] || inv.kind, no:inv.no, note:inv.partyName || '' };
     const d = inv.date, party = (inv.partyName || 'Cash'), taxable = Number(inv.taxable) || 0, total = Number(inv.total) || 0;
     const tax = r2_((Number(inv.cgst) || 0) + (Number(inv.sgst) || 0) + (Number(inv.igst) || 0)), ro = r2_(total - taxable - tax);
     const pg = ledgerGroupOf_(party) === 'cash' || party.trim().toLowerCase() === 'cash' ? 'cash' : 'party';
@@ -8549,6 +8570,7 @@ function finEntriesRaw_(){      // every sale / purchase / voucher turned into p
   });
   acctVouchers.forEach(v=>{
     if(!v || v.status === 'cancelled') return;
+    ctx = { type:VCH_LABEL_[v.kind] || v.kind, no:v.no, note:v.narration || v.party || '' };
     const d = v.date;
     if(v.kind === 'journal'){
       (v.lines || []).forEach(l=>{ const g = ledgerGroupOf_(l.ledger) || l.grp || 'iexp'; push(d, l.ledger, g, Number(l.dr) || 0, Number(l.cr) || 0); });
@@ -8736,7 +8758,7 @@ function renderAcct(main){
       </div>
       ${list.length ? `<div style="overflow-x:auto;"><table class="acct-tbl"><thead><tr><th>${BT_('No.','नं.')}</th><th>${BT_('Date','तारीख')}</th><th>${BT_('Party','पार्टी')}</th><th class="r">${BT_('Taxable','टैक्सेबल')}</th><th class="r">GST</th><th class="r">${BT_('Total','कुल')}</th><th></th></tr></thead><tbody>
         ${list.slice(0, ACCT_ROWCAP_).map(i=>`<tr class="${i.status === 'cancelled' ? 'cx' : ''}"><td>${escapeHtml(i.no)}${i.kind === 'credit_note' ? ' <small>(CN)</small>' : ''}${i.kind === 'debit_note' ? ' <small>(DN - purchase return)</small>' : ''}${i.status === 'cancelled' ? ' <span style="color:#c0392b;font-weight:700;font-size:11px;">CANCELLED</span>' : ''}</td><td>${dmy_(i.date)}</td><td>${escapeHtml(i.partyName || '')}${i.partyGstin ? `<br><small>${escapeHtml(i.partyGstin)}</small>` : ''}</td><td class="r">${inr_(sg(i) * i.taxable)}</td><td class="r">${inr_(sg(i) * (i.cgst + i.sgst + i.igst))}</td><td class="r"><b>${inr_(sg(i) * i.total)}</b></td>
-          <td class="act">${sales || i.kind === 'debit_note' ? `<button title="PDF" onclick="acctPdf_('${i.id}')">📄</button>` : ''}${i.status === 'cancelled' ? '' : `<button class="act-edit" title="Edit" onclick="acctOpen_('${i.kind}','${i.id}')">Edit</button>`}${i.status !== 'cancelled' && canCurrentUserDelete() ? `<button title="Cancel" onclick="acctCancel_('${i.id}')">✖</button>` : ''}${i.status === 'cancelled' && canCurrentUserDelete() ? `<button title="Delete permanently" onclick="acctDeleteInv_('${i.id}')">🗑️</button>` : ''}</td></tr>`).join('')}
+          <td class="act">${sales || i.kind === 'debit_note' ? `<button title="PDF" onclick="acctPdf_('${i.id}')">📄</button>` : ''}${(i.kind === 'sale' || i.kind === 'credit_note') && i.status !== 'cancelled' ? `<button title="e-Invoice" onclick="eiOpen_('${i.id}')">${i.irn ? '✅' : '🧾'} e-Inv</button>` : ''}${i.status === 'cancelled' ? '' : `<button class="act-edit" title="Edit" onclick="acctOpen_('${i.kind}','${i.id}')">Edit</button>`}${i.status !== 'cancelled' && canCurrentUserDelete() ? `<button title="Cancel" onclick="acctCancel_('${i.id}')">✖</button>` : ''}${i.status === 'cancelled' && canCurrentUserDelete() ? `<button title="Delete permanently" onclick="acctDeleteInv_('${i.id}')">🗑️</button>` : ''}</td></tr>`).join('')}
         </tbody><tfoot><tr><td colspan="3"><b>${BT_('Total','कुल')}</b></td><td class="r"><b>${inr_(tot.t)}</b></td><td class="r"><b>${inr_(tot.x)}</b></td><td class="r"><b>${inr_(tot.g)}</b></td><td></td></tr></tfoot></table></div>${list.length > ACCT_ROWCAP_ ? `<div class="subtle" style="margin-top:6px;">Showing the latest ${ACCT_ROWCAP_} of ${list.length}. Choose a month or search to see the others (totals above are for all ${list.length}).</div>` : ''}`
       : `<div class="empty">${BT_('Nothing here yet','अभी कुछ नहीं है')}</div>`}`;
   }
@@ -8923,8 +8945,8 @@ function acctFormTally_(){
       fld(BT_('Order no. / date','ऑर्डर नं. / तारीख'), `<input value="${escapeHtml(d.orderNo || '')}" oninput="acctDraft_.orderNo=this.value"> <input type="date" value="${d.orderDate || ''}" onchange="acctDraft_.orderDate=this.value">`) +
       fld(BT_('Other / delivery ref.','अन्य / डिलीवरी रेफरेंस'), `<input style="flex:1;max-width:460px;" value="${escapeHtml(d.otherRef || '')}" oninput="acctDraft_.otherRef=this.value">`) : '') +
     (cn ? fld(BT_('Against invoice no. / date','किस बिल के against'), `<input value="${escapeHtml(d.refNo)}" oninput="acctDraft_.refNo=this.value"> <input type="date" value="${d.refDate}" onchange="acctDraft_.refDate=this.value">`) : '') +
-    (isPur_(d.kind) && f.type === 'regular' ? `<div class="tv-inline" style="margin:6px 0;"><label><input type="checkbox" ${d.itcEligible !== false ? 'checked' : ''} onchange="acctDraft_.itcEligible=this.checked"> ${BT_('ITC can be claimed','ITC ले सकते हैं')}</label><label><input type="checkbox" ${d.reverseCharge ? 'checked' : ''} onchange="acctDraft_.reverseCharge=this.checked"> ${BT_('Reverse charge (RCM)','रिवर्स चार्ज (RCM)')}</label></div>` : '') +
-    (d.kind === 'purchase' && f.type !== 'regular' ? `<div class="tv-inline" style="margin:6px 0;"><label><input type="checkbox" ${d.reverseCharge ? 'checked' : ''} onchange="acctDraft_.reverseCharge=this.checked"> ${BT_('Reverse charge (RCM)','रिवर्स चार्ज (RCM)')}</label></div>` : '');
+    (isPur_(d.kind) && f.type === 'regular' ? `<div class="tv-inline" style="margin:6px 0;"><label><input type="checkbox" ${d.itcEligible !== false ? 'checked' : ''} onchange="acctDraft_.itcEligible=this.checked"> ${BT_('ITC can be claimed','ITC ले सकते हैं')}</label><label><input type="checkbox" ${d.reverseCharge ? 'checked' : ''} onchange="acctRcmToggle_(this.checked)"> ${BT_('Reverse charge (RCM)','रिवर्स चार्ज (RCM)')}</label></div>` : '') +
+    (d.kind === 'purchase' && f.type !== 'regular' ? `<div class="tv-inline" style="margin:6px 0;"><label><input type="checkbox" ${d.reverseCharge ? 'checked' : ''} onchange="acctRcmToggle_(this.checked)"> ${BT_('Reverse charge (RCM)','रिवर्स चार्ज (RCM)')}</label></div>` : '');
   const body = `<datalist id="tvPartyList">${acctParties.map(p=>`<option value="${escapeHtml(p.name)}">`).join('')}</datalist><datalist id="stockItemList">${stockItems.map(i=>`<option value="${escapeHtml(i.name)}">`).join('')}</datalist>
     ${fld(isPur_(d.kind) ? BT_('Supplier A/c name','सप्लायर') : BT_('Party A/c name','ग्राहक'), `<input data-tvstart="1" list="tvPartyList" style="flex:1;max-width:460px;font-size:16px;font-weight:700;${sale ? 'color:#b7410e;' : ''}" value="${escapeHtml(d.partyName)}" onchange="acctPickParty_(this.value)" oninput="acctDraft_.partyName=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();const r=document.querySelector('[data-r=&quot;0&quot;][data-c=&quot;desc&quot;]');if(r)r.focus();}" placeholder="${sale ? BT_('Leave blank for cash / walk-in','कैश / वॉक-इन के लिए खाली छोड़ें') : ''}">`)}
     <div class="tv-field"><label>GSTIN ${gOk}</label><input value="${escapeHtml(d.partyGstin)}" maxlength="15" style="text-transform:uppercase;width:170px;" oninput="acctGstin_(this.value)">
@@ -8987,8 +9009,8 @@ function acctForm_(){
       <div><label>${BT_('Order date','ऑर्डर की तारीख')}</label><input type="date" value="${d.orderDate || ''}" onchange="acctDraft_.orderDate=this.value"></div>
       <div style="grid-column:1/-1"><label>${BT_('Other / delivery reference','अन्य / डिलीवरी रेफरेंस')}</label><input value="${escapeHtml(d.otherRef || '')}" oninput="acctDraft_.otherRef=this.value"></div>` : ''}
       ${d.kind === 'credit_note' || d.kind === 'debit_note' ? `<div><label>${BT_('Against invoice no.','किस बिल के against')}</label><input value="${escapeHtml(d.refNo)}" oninput="acctDraft_.refNo=this.value"></div><div><label>${BT_('Invoice date','बिल की तारीख')}</label><input type="date" value="${d.refDate}" onchange="acctDraft_.refDate=this.value"></div>` : ''}
-      ${isPur_(d.kind) && f.type === 'regular' ? `<div style="grid-column:1/-1;display:flex;gap:16px;flex-wrap:wrap;"><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" ${d.itcEligible !== false ? 'checked' : ''} onchange="acctDraft_.itcEligible=this.checked"> ${BT_('ITC can be claimed','ITC ले सकते हैं')}</label><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" ${d.reverseCharge ? 'checked' : ''} onchange="acctDraft_.reverseCharge=this.checked"> ${BT_('Reverse charge (RCM)','रिवर्स चार्ज (RCM)')}</label></div>` : ''}
-      ${d.kind === 'purchase' && f.type !== 'regular' ? `<div style="grid-column:1/-1;display:flex;gap:16px;"><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" ${d.reverseCharge ? 'checked' : ''} onchange="acctDraft_.reverseCharge=this.checked"> ${BT_('Reverse charge (RCM)','रिवर्स चार्ज (RCM)')}</label></div>` : ''}
+      ${isPur_(d.kind) && f.type === 'regular' ? `<div style="grid-column:1/-1;display:flex;gap:16px;flex-wrap:wrap;"><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" ${d.itcEligible !== false ? 'checked' : ''} onchange="acctDraft_.itcEligible=this.checked"> ${BT_('ITC can be claimed','ITC ले सकते हैं')}</label><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" ${d.reverseCharge ? 'checked' : ''} onchange="acctRcmToggle_(this.checked)"> ${BT_('Reverse charge (RCM)','रिवर्स चार्ज (RCM)')}</label></div>` : ''}
+      ${d.kind === 'purchase' && f.type !== 'regular' ? `<div style="grid-column:1/-1;display:flex;gap:16px;"><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" ${d.reverseCharge ? 'checked' : ''} onchange="acctRcmToggle_(this.checked)"> ${BT_('Reverse charge (RCM)','रिवर्स चार्ज (RCM)')}</label></div>` : ''}
     </div>
     <datalist id="stockItemList">${stockItems.map(i=>`<option value="${escapeHtml(i.name)}">`).join('')}</datalist>
     <div style="margin:12px 0 4px;display:flex;justify-content:space-between;align-items:center;"><b>${BT_('Items','आइटम')}</b><button class="btn-pill ghost" onclick="acctNewItem_()">＋ ${BT_('New stock item','नया स्टॉक आइटम')} <small>(Alt+C)</small></button></div>
@@ -9028,6 +9050,7 @@ function acctPickParty_(name){
     tvFocusNext_ = { r:0, c:'desc' }; acctDraft_.partyGstin = p.gstin || ''; acctDraft_.partyState = p.state || acctDraft_.partyState;
     acctDraft_.partyAddr = [p.addr, p.pincode].filter(Boolean).join(' - ') || acctDraft_.partyAddr || '';
     if(isPur_(acctDraft_.kind) && (p.reg === 'composition' || p.reg === 'unregistered')) acctDraft_.itcEligible = false;   // no ITC from these suppliers
+    if(acctDraft_.kind === 'purchase' && p.rcm === 'yes'){ acctDraft_.reverseCharge = true; if(firm_().type === 'regular') acctDraft_.itcEligible = true; }   // RCM party: tax paid by us, ITC allowed
     acctForm_();
   } else if(low && low !== 'cash'){      // not created yet: offer it in a side popup (no form opens by itself)
     const nm = String(name).trim(), k = acctDraft_.kind;
@@ -9782,14 +9805,14 @@ function acctXlsGstr1_(){
   acctXlsx_([['Summary', sum], ['B2B', b2b], ['B2CL', b2cl], ['B2CS', b2cs], ['CDNR', cdnr], ['CDNUR', cdnur], ['EXEMP', ex], ['HSN(B2B)', hs(R.hsnB2B)], ['HSN(B2C)', hs(R.hsnB2C)], ['DOCS', docs], ['Tax detail', detail]], 'GSTR1-' + per.from + '_to_' + per.to + '.xlsx');
 }
 function acctXlsGstr3b_(){
-  const per = acctPeriod_(); if(!per) return; const f = firm_(), R = gstr3bBuild_(acctInvoices, f, per.from, per.to), P = posLabel_;
+  const per = acctPeriod_(); if(!per) return; const f = firm_(), R = gstr3bBuild_(acctInvoices, f, per.from, per.to, acctVouchers), P = posLabel_;
   const row = (a, b, o)=>[a, b, o.taxable, o.igst, o.cgst, o.sgst, 0];
   const rows = acctFirmHead_(f, 'GSTR-3B WORKINGS', per).concat([['Table', 'Description', 'Taxable value', 'Integrated tax', 'Central tax', 'State/UT tax', 'Cess'],
     row('3.1(a)', 'Outward taxable supplies (other than zero rated, nil rated, exempted)', R.t31a), row('3.1(b)', 'Outward taxable supplies (zero rated)', { taxable:0, igst:0, cgst:0, sgst:0 }), row('3.1(c)', 'Other outward supplies (nil rated, exempted)', R.t31c), row('3.1(d)', 'Inward supplies (liable to reverse charge)', R.t31d), [],
     ['3.2', 'Inter-State supplies to unregistered persons (by Place of Supply)']].concat(Object.keys(R.t32).map(k=>['', P(k), R.t32[k].taxable, R.t32[k].igst])).concat([[],
     row('4(A)(3)', 'ITC — inward supplies liable to reverse charge', R.t4a3), row('4(A)(5)', 'ITC — all other ITC', R.t4a5), row('4(B)', 'ITC reversed (enter manually on the portal if any)', R.t4b), ['4(C)', 'Net ITC available', '', R.itc.igst, R.itc.cgst, R.itc.sgst], [],
     ['5', 'Inward supplies — nil rated / exempt: inter-State', R.t5.inter], ['', 'Inward supplies — nil rated / exempt: intra-State', R.t5.intra], [],
-    ['6.1', 'Tax payable (3.1(a) + 3.1(d))', '', R.liability.igst, R.liability.cgst, R.liability.sgst], ['', 'TAX TO PAY IN CASH (after ITC)', '', R.payable.igst, R.payable.cgst, R.payable.sgst], ['', 'ITC left to carry forward', '', R.itcCarry.igst, R.itcCarry.cgst, R.itcCarry.sgst], [],
+    ['6.1', 'Tax payable (3.1(a) + 3.1(d))', '', R.liability.igst, R.liability.cgst, R.liability.sgst], ['', 'TAX TO PAY IN CASH (after ITC; RCM tax is always cash)', '', R.payable.igst, R.payable.cgst, R.payable.sgst], ['', 'ITC left to carry forward', '', R.itcCarry.igst, R.itcCarry.cgst, R.itcCarry.sgst], [],
     ['Notes'], ['• Since July 2025 the portal fills GSTR-3B (3.1, 3.2) from GSTR-1 and ITC from GSTR-2B, and these cannot be edited. Use this sheet to CHECK the portal figures, and fix differences through GSTR-1A / next GSTR-1.'], ['• Tax to pay is a simple working (ITC set-off order: IGST, then CGST / SGST). Interest, late fee and RCM cash payment rules are not included.']]));
   acctXlsx_([['GSTR-3B workings', rows]], 'GSTR3B-' + per.from + '_to_' + per.to + '.xlsx');
 }
@@ -10258,6 +10281,7 @@ function ledgerForm_(o){
   if(p) Object.assign(base, { name:p.name, under:partyGroup_(p), addr:p.addr || '', state:p.state || '', country:p.country || 'India', pincode:p.pincode || '', whatsapp:p.whatsapp || '', gstin:p.gstin || '', reg:p.reg || (p.gstin ? 'regular' : 'unregistered'), pan:p.pan || '', open:p.open ? String(p.open) : '', editKind:'party', editKey:p.id, origName:p.name });
   if(lk){ const g = acctLedgers[lk], u = m.parent || (LEDGER_UNDER_.find(x=>x[1] === g) || ['Indirect Expenses'])[0], op = Number(m.open) || 0; Object.assign(base, { name:m.name || lgDispMap_()[lk] || tNice_(lk), under:u, open:op ? String(Math.abs(op)) : '', side:op < 0 ? 'Cr' : 'Dr', editKind:'ledger', editKey:lk, origName:m.name || lgDispMap_()[lk] || tNice_(lk) }); }
   tdsLoad_(base, p ? p.tds : (m && m.tds));
+  base.rcm = (p ? p.rcm : (m && m.rcm)) === 'yes' ? 'yes' : 'no'; base.rcmRate = String((p ? p.rcmRate : (m && m.rcmRate)) || 18);
   lgDraft_ = base;
   const old = document.getElementById('lgOv'); if(old) old.remove();
   const ov = document.createElement('div'); ov.id = 'lgOv'; ov.className = 'tv'; ov.style.zIndex = 10020;
@@ -10309,7 +10333,7 @@ function lgSave_(){
     if(d.gstin && !gstinValid_(d.gstin)) return err('GSTIN is not valid. Check it or clear it.');
     if(d.reg !== 'unregistered' && !d.gstin) return err('Regular and Composition parties need a GSTIN. Choose Unregistered if there is none.');
     if(d.whatsapp && d.whatsapp.length !== 10) return err('WhatsApp number must be 10 digits.');
-    const rec = { name, gstin:d.gstin, state:d.state, addr:d.addr.trim(), pincode:d.pincode, country:d.country, whatsapp:d.whatsapp, reg:d.reg, pan:d.pan, group:d.under, open:openN, tds:tdsSave_(d) };
+    const rec = { name, gstin:d.gstin, state:d.state, addr:d.addr.trim(), pincode:d.pincode, country:d.country, whatsapp:d.whatsapp, reg:d.reg, pan:d.pan, group:d.under, open:openN, tds:tdsSave_(d), rcm:d.rcm === 'yes' ? 'yes' : 'no', rcmRate:Number(d.rcmRate) > 0 ? Number(d.rcmRate) : 18 };
     // obj is function-scoped (var below)
     if(edit){
       const p = acctParties.find(x=>x.id === d.editKey); if(!p) return err('Ledger not found.');
@@ -10318,7 +10342,7 @@ function lgSave_(){
     } else { obj = Object.assign({ id:uid() }, rec); acctParties.push(obj); }
     acctSave_();
   } else {
-    const sgn = d.side === 'Cr' ? -1 : 1, obj0 = { name, parent:d.under, open:BS_GRPS_.includes(u[1]) ? sgn * openN : 0, tds:tdsSave_(d) };
+    const sgn = d.side === 'Cr' ? -1 : 1, obj0 = { name, parent:d.under, open:BS_GRPS_.includes(u[1]) ? sgn * openN : 0, tds:tdsSave_(d), rcm:d.rcm === 'yes' ? 'yes' : 'no', rcmRate:Number(d.rcmRate) > 0 ? Number(d.rcmRate) : 18 };
     if(edit){
       const ok = d.editKey, nk = low;
       if(ok !== nk){ delete acctLedgers[ok]; const mm = lgMetaAll_(); delete mm[ok]; renameLedgerEverywhere_(d.origName, name); vchSave_(); }
@@ -10904,7 +10928,7 @@ async function gcLoad2b_(file){
   gc2b_ = { rc:reconcile2b_(books, tb) }; gcRender_();
 }
 function gcSummary3b_(S, per){
-  const R = gstr3bBuild_(acctInvoices, S.f, per.from, per.to), rw = (t, l, o)=>`<tr><td>${t}</td><td>${l}</td><td class="r">${inr_(o.taxable)}</td><td class="r">${inr_(o.igst)}</td><td class="r">${inr_(o.cgst)}</td><td class="r">${inr_(o.sgst)}</td></tr>`;
+  const R = gstr3bBuild_(acctInvoices, S.f, per.from, per.to, acctVouchers), rw = (t, l, o)=>`<tr><td>${t}</td><td>${l}</td><td class="r">${inr_(o.taxable)}</td><td class="r">${inr_(o.igst)}</td><td class="r">${inr_(o.cgst)}</td><td class="r">${inr_(o.sgst)}</td></tr>`;
   const z = { taxable:0, igst:0, cgst:0, sgst:0 };
   return { included:S.sales.length + S.purch.length, inner:`<table class="gc-tbl"><thead><tr><th style="width:60px;">Table</th><th>Particulars</th><th class="r">Taxable Amount</th><th class="r">Integrated Tax</th><th class="r">Central Tax</th><th class="r">State / UT Tax</th></tr></thead><tbody>
     ${rw('3.1(a)', 'Outward taxable supplies (other than zero rated, nil rated, exempted)', R.t31a)}${rw('3.1(b)', 'Outward taxable supplies (zero rated)', z)}${rw('3.1(c)', 'Other outward supplies (nil rated, exempted)', R.t31c)}${rw('3.1(d)', 'Inward supplies liable to reverse charge', R.t31d)}
@@ -10913,7 +10937,7 @@ function gcSummary3b_(S, per){
     <tr class="tot"><td>4C</td><td>Net ITC available</td><td></td><td class="r">${inr_(R.itc.igst)}</td><td class="r">${inr_(R.itc.cgst)}</td><td class="r">${inr_(R.itc.sgst)}</td></tr>
     <tr><td>5</td><td>Inward supplies - nil rated / exempt (inter-State | intra-State)</td><td class="r">${inr_(R.t5.inter)} | ${inr_(R.t5.intra)}</td><td></td><td></td><td></td></tr>
     <tr><td>6.1</td><td>Tax payable (3.1(a) + 3.1(d))</td><td></td><td class="r">${inr_(R.liability.igst)}</td><td class="r">${inr_(R.liability.cgst)}</td><td class="r">${inr_(R.liability.sgst)}</td></tr>
-    <tr class="tot"><td></td><td>TAX TO PAY IN CASH (after ITC)</td><td></td><td class="r">${inr_(R.payable.igst)}</td><td class="r">${inr_(R.payable.cgst)}</td><td class="r">${inr_(R.payable.sgst)}</td></tr>
+    <tr class="tot"><td></td><td>TAX TO PAY IN CASH (after ITC; RCM tax is always cash)</td><td></td><td class="r">${inr_(R.payable.igst)}</td><td class="r">${inr_(R.payable.cgst)}</td><td class="r">${inr_(R.payable.sgst)}</td></tr>
     <tr><td></td><td>ITC left to carry forward</td><td></td><td class="r">${inr_(R.itcCarry.igst)}</td><td class="r">${inr_(R.itcCarry.cgst)}</td><td class="r">${inr_(R.itcCarry.sgst)}</td></tr></tbody></table>
     <div class="gc-note">Since July 2025 the portal fills GSTR-3B from GSTR-1 and GSTR-2B. Use this window to check the figures, and fix any difference through GSTR-1A / the next GSTR-1.</div>` };
 }
@@ -11512,7 +11536,7 @@ function tyIssueDl_(){
     const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch:9 }, { wch:14 }, { wch:30 }, { wch:11 }, { wch:70 }, { wch:70 }];
     XLSX.utils.book_append_sheet(wb, ws, 'Problems'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), 'Summary'); XLSX.writeFile(wb, base + '.xlsx'); return;
   }
-  const q = v=>'"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const q = v=>{ let t = String(v == null ? '' : v); if(/^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r=>r.map(q).join(',')).join('\r\n')], { type:'text/csv;charset=utf-8' })); a.download = base + '.csv';
   document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 800);
 }
@@ -11707,7 +11731,11 @@ const TDS_BY_ = {}; TDS_NAT_.forEach(t=>{ TDS_BY_[t.k] = t; });
 const tdsMoney_ = n=>n ? '₹' + Number(n).toLocaleString('en-IN') : '—';
 function tdsLoad_(d, c){ c = c || {}; d.tds = !!c.on; d.tdsSec = c.sec && TDS_BY_[c.sec] ? c.sec : '194C'; d.tdsDed = c.ded || 'oth'; d.tdsRate = c.rate == null ? '' : String(c.rate); }
 function tdsSave_(d){ return d.tds ? { on:true, sec:d.tdsSec, ded:d.tdsDed, rate:d.tdsRate === '' ? null : Number(d.tdsRate) } : { on:false }; }
-function tdsBlockHtml_(d){
+function tdsBlockHtml_(d){ return rcmBlockHtml_(d) + tdsBlock0_(d); }
+function rcmBlockHtml_(d){
+  return `<h4 style="margin:12px 0 6px;">Reverse charge (RCM)</h4><div class="tv-field"><label>RCM applicable</label><select onchange="lgDraft_.rcm=this.value;lgRender_()"><option value="no" ${d.rcm === 'yes' ? '' : 'selected'}>No</option><option value="yes" ${d.rcm === 'yes' ? 'selected' : ''}>Yes</option></select></div>${d.rcm === 'yes' ? `<div class="tv-field"><label>RCM GST rate %</label><input type="number" step="any" style="width:90px;" value="${h_(d.rcmRate || 18)}" oninput="lgDraft_.rcmRate=this.value"></div>` : ''}<div class="subtle" style="font-size:12px;">Yes = purchase bills from this party get Reverse charge ticked automatically; Journal vouchers (Dr to this ledger) are counted in GSTR-3B 3.1(d) and ITC 4A(3) at the rate above.</div>`;
+}
+function tdsBlock0_(d){
   const f = (l, h)=>`<div class="tv-field"><label>${l}</label>${h}</div>`, t = TDS_BY_[d.tdsSec] || TDS_NAT_[0];
   const s = `<h4 style="margin:12px 0 6px;">TDS</h4>` + f('TDS applicable', `<select onchange="lgDraft_.tds=this.value==='Yes';lgRender_()"><option ${d.tds ? '' : 'selected'}>No</option><option ${d.tds ? 'selected' : ''}>Yes</option></select>`);
   if(!d.tds) return s;
@@ -13443,7 +13471,7 @@ function cmSoon_(){
   const d = document.createElement('div'); d.id = 'cmSoon';
   d.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end;padding:6px 10px;font-size:12px;';
   const chip = t=>`<button type="button" disabled title="${BT_('Coming soon', 'जल्द आ रहा है')}" style="border:1px dashed #9aa7b4;background:#f3f6f9;color:#5b6b7a;border-radius:14px;padding:3px 10px;font-size:12px;cursor:not-allowed;">${t}</button>`;
-  d.innerHTML = chip('🔌 API') + chip('🚚 e-Way Bill') + chip('🧾 e-Invoice') + `<b style="color:#b7410e;">${BT_('generation — Coming soon', 'जनरेशन — जल्द आ रहा है')}</b>`;
+  d.innerHTML = chip('🔌 API') + chip('🚚 e-Way Bill') + ((typeof acctDraft_ !== 'undefined' && acctDraft_ && (acctDraft_.kind === 'sale' || acctDraft_.kind === 'credit_note')) ? `<button type="button" onclick="eiOpen_(acctDraft_.id)" style="border:1px solid #0288D1;background:#e1f5fe;color:#01579b;border-radius:14px;padding:3px 10px;font-size:12px;cursor:pointer;">🧾 e-Invoice (JSON + IRN)</button>` : chip('🧾 e-Invoice')) + `<b style="color:#b7410e;">${BT_('API generation — Coming soon', 'API जनरेशन — जल्द आ रहा है')}</b>`;
   f.insertBefore(d, f.firstChild);
 }
 (function(){
@@ -13463,6 +13491,8 @@ function dsVoucher_(k){
   navCtx_ = ''; acctOpen_(k);
 }
 const DS_ITEMS_ = [
+  { t:'Sale e-Invoice (JSON for IRP, IRN entry)', k:'e-invoice einvoice sale irn json irp upload bill to place ship to place ई-इनवॉइस आईआरएन', need:'acct', run:()=>{ currentTab='acct'; acctView='sales'; render(); } },
+  { t:'RCM e-Invoice (self-invoice, from 1 Jan 2027)', k:'rcm reverse charge e-invoice einvoice self invoice irn urp unregistered आरसीएम रिवर्स चार्ज ई-इनवॉइस', need:'acct', run:()=>rcmOpen_() },
   { t:'Sales Entry (Sales Voucher)', k:'sale sales entry voucher invoice bill bikri बिक्री सेल वाउचर बिल', need:'acct', run:()=>dsVoucher_('sale') },
   { t:'Purchase Entry (Purchase Voucher)', k:'purchase entry voucher bill kharid khareed खरीद परचेज वाउचर बिल', need:'acct', run:()=>dsVoucher_('purchase') },
   { t:'Credit Note (Sales Return)', k:'credit note sales return voucher क्रेडिट नोट रिटर्न', need:'acct', run:()=>dsVoucher_('credit_note') },
@@ -13512,8 +13542,10 @@ const DS_ITEMS_ = [
   { t:'Activity', k:'activity log history', need:'activity', run:()=>{ if(dsNeed_('activity')) goTab_('activity'); } }
 ];
 function dsTok_(s){ return String(s || '').toLowerCase().replace(/[^a-z0-9ऀ-ॿ&]+/g, ' ').split(' ').filter(Boolean); }
+let DS_DYN_ = [];
+const dsItem_ = i=>i >= 1000 ? DS_DYN_[i - 1000] : DS_ITEMS_[i];
 function dsMatch_(q){
-  const qt = dsTok_(q); if(!qt.length) return [];
+  const qt = dsTok_(q); DS_DYN_ = []; if(!qt.length) return [];
   const res = [];
   DS_ITEMS_.forEach((it, idx)=>{
     if(it.need && !canAccessTab(it.need)) return;
@@ -13527,17 +13559,67 @@ function dsMatch_(q){
     });
     if(ok){ if(dsTok_(it.t).join(' ').startsWith(qt.join(' '))) score += 2; res.push({ idx, score }); }
   });
-  return res.sort((a, b)=>b.score - a.score || a.idx - b.idx).slice(0, 8).map(r=>r.idx);
+  const feats = res.sort((a, b)=>b.score - a.score || a.idx - b.idx).map(r=>r.idx), led = dsLedgers_(q);
+  led.forEach((l, n)=>DS_DYN_.push(l));
+  const lids = DS_DYN_.map((x, n)=>1000 + n);
+  return (led.length && led[0].score >= 6 ? lids.concat(feats.slice(0, 3)) : feats.slice(0, led.length ? 4 : 8).concat(lids)).slice(0, 10);
+}
+/* ---- customers, suppliers and every other ledger (expenses, cash, bank, sales ...) ---- */
+const DS_FIXED_LEDGERS_ = ['Cash', 'Bank', 'Sales', 'Purchase', 'Output GST', 'Input GST', 'Round off', 'Capital'];
+function dsLedgerNames_(){
+  const out = [], seen = new Set(), add = (n, sub, kind, key)=>{ const k = String(n || '').trim().toLowerCase(); if(!k || seen.has(k)) return; seen.add(k); out.push({ n:String(n).trim(), sub, kind, key }); };
+  (typeof acctParties !== 'undefined' ? acctParties : []).forEach(p=>add(p.name, partyGroup_(p) || 'Party', 'party', p.id));
+  try{ gwLedgerRows_().forEach(r=>{ if(r.kind === 'ledger') add(r.label, r.sub || 'Ledger', 'ledger', r.key); }); }catch(e){}
+  DS_FIXED_LEDGERS_.forEach(n=>add(n, BT_('Ledger', 'लेजर'), 'ledger', n.toLowerCase()));
+  return out;
+}
+function dsLedgers_(q){
+  if(!(canAccessTab('acct') || canAccessTab('acctHub') || canAccessTab('vouchers'))) return [];
+  const qt = dsTok_(q); if(!qt.length) return []; const qs = qt.join(' '), res = [];
+  dsLedgerNames_().forEach(L=>{
+    const nt = dsTok_(L.n), nj = nt.join(' '); let score = 0, ok = true;
+    if(nj === qs) score = 12; else if(nj.startsWith(qs)) score = 8;
+    else qt.forEach(w=>{ let s = 0; if(nt.some(x=>x === w)) s = 3; else if(nt.some(x=>x.startsWith(w))) s = 2.5; else if(w.length >= 3 && nj.includes(w)) s = 1.5; else if(w.length >= 3 && typeof vbSim_ === 'function' && nt.some(x=>x.length >= 3 && vbSim_(x, w) >= 0.8)) s = 1; if(!s) ok = false; score += s; });
+    if(ok && score > 0) res.push({ t:L.n, sub:L.sub, ledger:L, score, k:'' });
+  });
+  return res.sort((a, b)=>b.score - a.score || a.t.localeCompare(b.t)).slice(0, 6);
+}
+function dsOpenLedger_(L){
+  if(L.kind === 'party'){
+    const p = acctParties.find(x=>x.id === L.key) || acctParties.find(x=>String(x.name).trim().toLowerCase() === L.n.trim().toLowerCase());
+    if(p){ acctLedgerMode = /creditor/i.test(p.group || '') ? 'supplier' : 'customer'; acctLedgerSel = p.name; acctLedgerQ = ''; currentTab = 'acct'; acctView = 'ledger'; render(); window.scrollTo(0, 0); return; }
+  }
+  dsLedgerView_(L.n);
+}
+let DSL_ = null;
+function dsLedgerView_(name, from, to){
+  const e0 = document.getElementById('dslOv'); if(e0) e0.remove();
+  const key = String(name).trim().toLowerCase(), E = finEntries_().filter(e=>String(e.name).trim().toLowerCase() === key).sort((a, b)=>a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  DSL_ = { name, from:from || '', to:to || '' };
+  let open = 0; const rows = [];
+  let bal = 0, dr = 0, cr = 0;
+  E.forEach(e=>{ if(e.date === '0000-00-00' || (DSL_.from && e.date < DSL_.from)){ open = r2_(open + e.dr - e.cr); } });
+  bal = open;
+  E.forEach(e=>{ if(e.date === '0000-00-00' || (DSL_.from && e.date < DSL_.from) || (DSL_.to && e.date > DSL_.to)) return; bal = r2_(bal + e.dr - e.cr); dr += e.dr; cr += e.cr; rows.push(Object.assign({}, e, { bal })); });
+  const bt = x=>inr_(Math.abs(x)) + (x >= 0 ? ' Dr' : ' Cr'), nm = escapeHtml(name);
+  const ov = document.createElement('div'); ov.id = 'dslOv'; ov.className = 'modal-ov'; ov.style.zIndex = 9400;
+  ov.innerHTML = `<div class="modal-sheet" style="max-width:980px;max-height:94vh;"><div class="voice-head"><b>📒 ${BT_('Ledger', 'लेजर')}: ${nm}</b><button class="voice-x" onclick="document.getElementById('dslOv').remove()">✕</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;"><label>${BT_('From', 'से')} <input type="date" value="${DSL_.from}" onchange="dsLedgerView_(DSL_.name,this.value,DSL_.to)"></label><label>${BT_('To', 'तक')} <input type="date" value="${DSL_.to}" onchange="dsLedgerView_(DSL_.name,DSL_.from,this.value)"></label><b style="margin-left:auto;">${BT_('Closing', 'क्लोजिंग')}: ${bt(bal)}</b></div>
+    <div style="overflow-x:auto;"><table class="acct-tbl"><thead><tr><th>${BT_('Date', 'तारीख')}</th><th>${BT_('Type', 'प्रकार')}</th><th>${BT_('No.', 'नं.')}</th><th>${BT_('Particulars', 'विवरण')}</th><th class="r">${BT_('Debit', 'डेबिट')}</th><th class="r">${BT_('Credit', 'क्रेडिट')}</th><th class="r">${BT_('Balance', 'बैलेंस')}</th></tr></thead><tbody>
+    <tr><td></td><td colspan="5"><i>${BT_('Opening balance', 'ओपनिंग बैलेंस')}</i></td><td class="r">${bt(open)}</td></tr>
+    ${rows.map(r=>`<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.type || '')}</td><td>${escapeHtml(r.no || '')}</td><td>${escapeHtml(r.note || '')}</td><td class="r">${r.dr ? inr_(r.dr) : ''}</td><td class="r">${r.cr ? inr_(r.cr) : ''}</td><td class="r">${bt(r.bal)}</td></tr>`).join('') || `<tr><td colspan="7" style="padding:12px;">${BT_('No entries in this period.', 'इस अवधि में कोई एंट्री नहीं।')}</td></tr>`}
+    <tr style="font-weight:700;"><td colspan="4">${BT_('Total', 'कुल')}</td><td class="r">${inr_(r2_(dr))}</td><td class="r">${inr_(r2_(cr))}</td><td class="r">${bt(bal)}</td></tr></tbody></table></div></div>`;
+  document.body.appendChild(ov);
 }
 function dsResHtml_(){
   if(!DS_Q_.trim()) return '';
   const m = dsMatch_(DS_Q_);
-  if(!m.length) return `<div style="padding:10px 12px;color:#667;">${BT_('Nothing found. Try words like sales, purchase, voucher, ledger, GSTR-1.', 'कुछ नहीं मिला। sales, purchase, voucher, ledger, GSTR-1 जैसे शब्द लिखें।')}</div>`;
+  if(!m.length) return `<div style="padding:10px 12px;color:#667;">${BT_('Nothing found. Try a party / ledger name or words like sales, purchase, voucher, GSTR-1.', 'कुछ नहीं मिला। पार्टी / लेजर का नाम या sales, purchase, voucher, GSTR-1 जैसे शब्द लिखें।')}</div>`;
   if(DS_SEL_ >= m.length) DS_SEL_ = 0;
-  return m.map((i, n)=>`<button type="button" onmousedown="event.preventDefault()" onclick="dsGo_(${i})" style="display:block;width:100%;text-align:left;border:none;border-bottom:1px solid #eef2f6;padding:11px 12px;font-size:15px;cursor:pointer;background:${n === DS_SEL_ ? '#e8f3fb' : '#fff'};color:#17324d;">${escapeHtml(DS_ITEMS_[i].t)}</button>`).join('');
+  return m.map((i, n)=>`<button type="button" onmousedown="event.preventDefault()" onclick="dsGo_(${i})" style="display:block;width:100%;text-align:left;border:none;border-bottom:1px solid #eef2f6;padding:11px 12px;font-size:15px;cursor:pointer;background:${n === DS_SEL_ ? '#e8f3fb' : '#fff'};color:#17324d;">${dsItem_(i).ledger ? '📒 ' + escapeHtml(dsItem_(i).t) + ' <span style="color:#6b7a89;font-size:12px;">— ' + escapeHtml(dsItem_(i).sub || '') + '</span>' : escapeHtml(dsItem_(i).t)}</button>`).join('');
 }
 function dsFind_(v){ DS_Q_ = v; DS_SEL_ = 0; const r = document.getElementById('dsRes'); if(r){ r.innerHTML = dsResHtml_(); r.style.display = DS_Q_.trim() ? 'block' : 'none'; } }
-function dsGo_(i){ const it = DS_ITEMS_[i]; if(!it) return; DS_Q_ = ''; const inp = document.getElementById('dsIn'); if(inp) inp.value = ''; const r = document.getElementById('dsRes'); if(r) r.style.display = 'none'; it.run(); }
+function dsGo_(i){ const it = dsItem_(i); if(!it) return; DS_Q_ = ''; const inp = document.getElementById('dsIn'); if(inp) inp.value = ''; const r = document.getElementById('dsRes'); if(r) r.style.display = 'none'; if(it.ledger) dsOpenLedger_(it.ledger); else it.run(); }
 function dsKey_(e){
   const m = dsMatch_(DS_Q_);
   if(e.key === 'Enter'){ e.preventDefault(); if(m.length) dsGo_(m[Math.min(DS_SEL_, m.length - 1)]); }
@@ -13551,6 +13633,7 @@ function dsBarHtml_(){
     <input id="dsIn" type="search" autocomplete="off" value="${escapeHtml(DS_Q_)}" placeholder="🔍 ${BT_('Search accounting feature or voucher (e.g. sales entry, purchase voucher, GSTR-1, ledger)', 'अकाउंटिंग फीचर या वाउचर खोजें (जैसे sales entry, purchase voucher, GSTR-1, ledger)')}" oninput="dsFind_(this.value)" onkeydown="dsKey_(event)" style="width:100%;padding:12px 14px;font-size:15px;border:2px solid #0288D1;border-radius:12px;box-sizing:border-box;">
     <div id="dsRes" style="display:${DS_Q_.trim() ? 'block' : 'none'};position:absolute;left:12px;right:12px;top:100%;z-index:60;background:#fff;border:1px solid #cfd9e3;border-radius:10px;box-shadow:0 8px 22px rgba(0,0,0,.18);overflow:hidden;">${dsResHtml_()}</div></div>`;
 }
+
 </script>
 <script>
 /* =====================================================================================
@@ -14016,6 +14099,250 @@ function voSummary_(){
     if(!draftCart.length) vbTell_(S_('The order is saved.', 'ऑर्डर सेव हो गया।'), ()=>vbStop_(false));
     else vbTell_(S_('The order was not saved. Please check the message on the screen.', 'ऑर्डर सेव नहीं हुआ। कृपया स्क्रीन का संदेश देखें।'), ()=>vbStop_(false));
   });
+}
+
+</script>
+<script>
+/* ==== RCM E-INVOICE (self-invoice) HELPER — records & checks only, no IRP connection ==== */
+const RCM_TH_ = 50000000; // Rs 5 crore
+const rcmFy_ = d=>{ const y = +d.slice(0,4), m = +d.slice(5,7); const a = m >= 4 ? y : y - 1; return a; };
+const rcmList_ = ()=>acctInvoices.filter(x=>x.kind === 'purchase' && x.reverseCharge && x.status !== 'cancelled');
+const rcmType_ = x=>String(x.partyState || '') === '96' ? 'RCMIMP' : 'RCMDOM';
+const rcmAddDays_ = (iso, n)=>{ const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0,10); };
+const rcmDays_ = iso=>Math.round((new Date(iso + 'T00:00:00') - new Date(todayIso_() + 'T00:00:00')) / 864e5);
+const rcmCsv_ = v=>{ let t = String(v == null ? '' : v); if(/^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+function rcmTurnover_(){
+  const fy = rcmFy_(todayIso_()); let t = 0;
+  acctInvoices.forEach(x=>{ if(x.kind === 'sale' && x.status !== 'cancelled' && rcmFy_(x.date || todayIso_()) === fy) t += Number(x.taxable) || 0; });
+  return { fy, t };
+}
+function rcmSetting_(){ try{ return localStorage.getItem('ssa_rcmEi') || 'auto'; }catch(e){ return 'auto'; } }
+function rcmCheck_(x){
+  const f = firm_(), p = [], imp = rcmType_(x) === 'RCMIMP';
+  if(!f.gstin || !gstinValid_(f.gstin)) p.push('Your own GSTIN is missing/invalid (Settings).');
+  if(!x.partyName) p.push('Supplier name missing.');
+  if(!x.partyState) p.push('Supplier state missing.');
+  if(!String(x.partyAddr || '').trim()) p.push('Supplier address missing.');
+  else if(!imp && !/\b\d{6}\b/.test(x.partyAddr)) p.push('Supplier 6-digit PIN code not found in address.');
+  (x.lines || []).forEach((l, i)=>{
+    if(!/^\d{4,8}$/.test(String(l.hsn || '').trim())) p.push('Line ' + (i + 1) + ': HSN/SAC must be 4-8 digits.');
+    if(!(Number(l.qty) > 0)) p.push('Line ' + (i + 1) + ': quantity missing.');
+    if(!String(l.unit || '').trim()) p.push('Line ' + (i + 1) + ': unit missing.');
+    if(l.gst === '' || l.gst == null || isNaN(Number(l.gst))) p.push('Line ' + (i + 1) + ': GST rate missing.');
+  });
+  if(!x.selfNo) p.push('Self-invoice number not set.');
+  else if(String(x.selfNo).length > 16) p.push('Self-invoice number is longer than 16 characters (IRP limit).');
+  else if(!/^[A-Za-z0-9][A-Za-z0-9\/\-]*$/.test(x.selfNo)) p.push('Self-invoice number may only have letters, digits, / and -.');
+  return p;
+}
+function rcmDue_(x){ return rcmAddDays_(x.date, 30); }
+function rcmStatus_(x){
+  if(x.irn) return { t:'IRN done', c:'#2e7d32' };
+  const d = rcmDays_(rcmDue_(x));
+  return d < 0 ? { t:'Overdue by ' + (-d) + ' d', c:'#c62828' } : { t:'Due in ' + d + ' d', c: d <= 7 ? '#ef6c00' : '#555' };
+}
+function rcmOpen_(){
+  if(typeof canAccessTab === 'function' && !canAccessTab('acct')) return alert('No access.');
+  const old = document.getElementById('rcmOv'); if(old) old.remove();
+  const L = rcmList_().sort((a, b)=>(a.date < b.date ? 1 : -1)), tv = rcmTurnover_(), st = rcmSetting_();
+  const over = tv.t > RCM_TH_, f = firm_();
+  const rows = L.map(x=>{
+    const s = rcmStatus_(x), pr = rcmCheck_(x);
+    return `<tr><td>${h_(dmy_(x.date))}</td><td>${h_(x.no)}<div class="subtle">${h_(x.partyName)}</div></td><td>${rcmType_(x)}</td><td>${h_(x.selfNo || '-')}</td><td style="text-align:right">${h_(inr_(x.total))}</td><td><b style="color:${s.c}">${h_(s.t)}</b>${x.irn ? '<div class="subtle">' + h_(String(x.irn).slice(0, 12)) + '…</div>' : ''}</td><td>${pr.length && !x.irn ? '<span style="color:#c62828">' + pr.length + ' issue(s)</span>' : (x.irn ? '' : '<span style="color:#2e7d32">Ready</span>')}</td><td><button class="btn" onclick="rcmEdit_('${h_(x.id)}')">Open</button></td></tr>`;
+  }).join('');
+  const ov = document.createElement('div'); ov.id = 'rcmOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10400;display:flex;align-items:flex-start;justify-content:center;padding:10px;overflow:auto;';
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:900px;width:100%;padding:14px;">
+  <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0;color:#0288D1">🧾 RCM e-Invoice (self-invoice) - from 1 Jan 2027</h3><button class="btn" onclick="document.getElementById('rcmOv').remove()">✕</button></div>
+  <div class="subtle" style="margin:6px 0;line-height:1.5">New rule (Notif. 04/2026-CT, 05/2026-CT): if you are above the e-invoice limit, the self-invoice you raise for a reverse-charge purchase (unregistered supplier / import of services) must also get an IRN from the IRP, within 30 days. Without it, ITC can be at risk. <b>This app has no IRP connection</b> - it keeps the register, checks the data, shows deadlines and exports a DRAFT file; generate the IRN on the e-invoice portal and paste it here.</div>
+  <div style="padding:8px;border-radius:8px;background:${st === 'no' ? '#eee' : (st === 'yes' || over) ? '#fff3e0' : '#e8f5e9'};margin:6px 0">
+    <b>Applicable to you?</b> FY ${tv.fy}-${String(tv.fy + 1).slice(2)} sales (taxable): <b>${h_(inr_(tv.t))}</b> ${over ? '- ABOVE ₹5 crore' : '- below ₹5 crore (this app only sees this one GSTIN; the test is on PAN-level turnover of any year since 2017-18)'}.
+    <select id="rcmSet" onchange="try{localStorage.setItem('ssa_rcmEi',this.value)}catch(e){};rcmOpen_()"><option value="auto" ${st === 'auto' ? 'selected' : ''}>Auto</option><option value="yes" ${st === 'yes' ? 'selected' : ''}>Yes, applicable</option><option value="no" ${st === 'no' ? 'selected' : ''}>Not applicable</option></select>
+    <div class="subtle">Exempt: SEZ units, govt., insurers, banks/NBFC, GTA, passenger transport, multiplex. Confirm with your CA.</div></div>
+  <div style="overflow:auto"><table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Date</th><th>Purchase / Supplier</th><th>Type</th><th>Self-inv. no.</th><th>Value</th><th>Status (30 days)</th><th>Check</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="8" class="subtle">No reverse-charge purchases. Tick "Reverse charge" in a Purchase voucher.</td></tr>'}</tbody></table></div>
+  <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn" onclick="rcmCsv_all_()">⬇ Register (CSV)</button><button class="btn" onclick="rcmJson_(null)">⬇ DRAFT JSON (all ready)</button></div>
+  <div class="subtle" style="margin-top:6px">${h_(f.name || '')} · GSTIN ${h_(f.gstin || 'not set')}. JSON follows the INV-01 layout and is a DRAFT: the official v1.2 mapping for RCMDOM/RCMIMP must be checked against the IRP before upload.</div></div>`;
+  document.body.appendChild(ov);
+}
+function rcmEdit_(id){
+  const x = acctInvoices.find(v=>v.id === id); if(!x) return;
+  const n = rcmList_().filter(v=>v.selfNo).length + 1, yy = String(rcmFy_(x.date)).slice(2) + String(rcmFy_(x.date) + 1).slice(2);
+  const pr = rcmCheck_(x);
+  const ov = document.createElement('div'); ov.id = 'rcmEOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10500;display:flex;align-items:center;justify-content:center;padding:10px;';
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:92vh;overflow:auto;padding:14px">
+  <h3 style="margin:0 0 6px">${h_(x.no)} - ${h_(x.partyName)}</h3><div class="subtle">${rcmType_(x)} · ₹${h_(inr_(x.total))} · due ${h_(dmy_(rcmDue_(x)))}</div>
+  ${pr.length ? '<div style="background:#ffebee;padding:8px;border-radius:8px;margin:8px 0;font-size:13px"><b>Fix before IRN:</b><br>' + pr.map(h_).join('<br>') + '<div class="subtle">Edit the purchase voucher to fix supplier/HSN details.</div></div>' : '<div style="background:#e8f5e9;padding:8px;border-radius:8px;margin:8px 0">All checks passed.</div>'}
+  <label>Self-invoice no. (max 16)</label><input id="rcmNo" maxlength="16" value="${h_(x.selfNo || ('RCM/' + yy + '/' + n).slice(0, 16))}" style="width:100%">
+  <label>IRN (64 characters)</label><input id="rcmIrn" maxlength="64" value="${h_(x.irn || '')}" style="width:100%">
+  <label>Ack No.</label><input id="rcmAck" maxlength="20" value="${h_(x.ackNo || '')}" style="width:100%">
+  <label>Ack date</label><input id="rcmAdt" type="date" value="${h_(x.ackDt || '')}" style="width:100%">
+  <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn" onclick="rcmSave_('${h_(x.id)}')">Save</button><button class="btn" onclick="rcmJson_('${h_(x.id)}')">⬇ DRAFT JSON</button><button class="btn" onclick="document.getElementById('rcmEOv').remove()">Close</button></div></div>`;
+  document.body.appendChild(ov);
+}
+function rcmSave_(id){
+  const x = acctInvoices.find(v=>v.id === id); if(!x) return;
+  const no = document.getElementById('rcmNo').value.trim(), irn = document.getElementById('rcmIrn').value.trim();
+  if(no && !/^[A-Za-z0-9][A-Za-z0-9\/\-]{0,15}$/.test(no)) return alert('Self-invoice number: letters, digits, / and - only, max 16.');
+  if(no && acctInvoices.some(v=>v.id !== x.id && v.selfNo === no)) return alert('This self-invoice number is already used.');
+  if(irn && !/^[0-9a-fA-F]{64}$/.test(irn)) return alert('IRN must be 64 hexadecimal characters.');
+  x.selfNo = no; x.irn = irn.toLowerCase(); x.ackNo = document.getElementById('rcmAck').value.trim().replace(/[^\d]/g, ''); x.ackDt = document.getElementById('rcmAdt').value;
+  if(typeof acctSave_ === 'function' && !acctSave_()) return;
+  document.getElementById('rcmEOv').remove(); rcmOpen_();
+}
+function rcmCsv_all_(){
+  const rows = [['Date', 'Purchase no', 'Supplier', 'Supplier state', 'Type', 'Self-invoice no', 'Taxable', 'GST', 'Total', 'Due date', 'IRN', 'Ack no', 'Ack date', 'Problems']];
+  rcmList_().forEach(x=>rows.push([x.date, x.no, x.partyName, x.partyState, rcmType_(x), x.selfNo || '', x.taxable, (+x.cgst || 0) + (+x.sgst || 0) + (+x.igst || 0), x.total, rcmDue_(x), x.irn || '', x.ackNo || '', x.ackDt || '', rcmCheck_(x).join(' | ')]));
+  rcmDl_('RCM-register-' + todayIso_() + '.csv', '\ufeff' + rows.map(r=>r.map(rcmCsv_).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
+}
+function rcmDl_(name, txt, type){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 800);
+}
+function rcmJson_(id){
+  const f = firm_(), r2 = v=>Math.round((+v || 0) * 100) / 100;
+  const L = (id ? rcmList_().filter(x=>x.id === id) : rcmList_().filter(x=>!x.irn && !rcmCheck_(x).length));
+  if(!L.length) return alert('Nothing ready. Fix the checks first.');
+  const docs = L.map(x=>{
+    const imp = rcmType_(x) === 'RCMIMP', pin = (String(x.partyAddr || '').match(/\b(\d{6})\b/) || [])[1] || (imp ? '999999' : '');
+    const sc = String(x.partyState || ''); const fs = String(f.state || '');
+    const items = (x.lines || []).map((l, i)=>{
+      const q = +l.qty || 0, rt = +l.rate || 0, tot = r2(q * rt), dis = r2(tot * (+l.disc || 0) / 100), ass = r2(tot - dis), g = +l.gst || 0, intra = x.intra;
+      const tx = r2(ass * g / 100);
+      return { SlNo: String(i + 1), PrdDesc: l.desc, IsServc: /^99/.test(String(l.hsn)) ? 'Y' : 'N', HsnCd: String(l.hsn), Qty: q, Unit: String(l.unit || 'OTH').toUpperCase().slice(0, 8), UnitPrice: rt, TotAmt: tot, Discount: dis, AssAmt: ass, GstRt: g, IgstAmt: intra ? 0 : tx, CgstAmt: intra ? r2(tx / 2) : 0, SgstAmt: intra ? r2(tx / 2) : 0, TotItemVal: r2(ass + tx) };
+    });
+    return { Version: '1.1', _DRAFT_NOTE: 'Prepared by app. Verify against official IRP schema (v1.2 RCMDOM/RCMIMP) before upload.', TranDtls: { TaxSch: 'GST', SupTyp: rcmType_(x), RegRev: 'Y', IgstOnIntra: 'N' },
+      DocDtls: { Typ: 'INV', No: x.selfNo, Dt: irpDt_(x.date) },
+      SellerDtls: { Gstin: 'URP', LglNm: x.partyName, Addr1: String(x.partyAddr || '').slice(0, 100), Loc: String(x.partyAddr || '').slice(0, 50), Pin: pin, Stcd: sc },
+      BuyerDtls: { Gstin: f.gstin, LglNm: f.name, Pos: String(x.pos || fs), Addr1: String(f.address || '').slice(0, 100), Loc: String(f.address || '').slice(0, 50), Stcd: fs },
+      ItemList: items, ValDtl: { AssVal: r2(items.reduce((a, b)=>a + b.AssAmt, 0)), CgstVal: r2(items.reduce((a, b)=>a + b.CgstAmt, 0)), SgstVal: r2(items.reduce((a, b)=>a + b.SgstAmt, 0)), IgstVal: r2(items.reduce((a, b)=>a + b.IgstAmt, 0)), RndOffAmt: r2(x.roundOff), TotInvVal: r2(x.total) } };
+  });
+  rcmDl_('RCM-einvoice-DRAFT-' + todayIso_() + '.json', JSON.stringify(docs.length === 1 ? docs[0] : docs, null, 2), 'application/json');
+}
+
+function acctRcmToggle_(on){
+  const d = acctDraft_; if(!d) return; d.reverseCharge = !!on;
+  if(on && d.kind === 'purchase' && firm_().type === 'regular' && d.itcEligible === false){ d.itcEligible = true; try{ acctForm_(); }catch(e){} }   // RCM tax is paid by us, so ITC is allowed even if the supplier is unregistered
+}
+
+</script>
+<script>
+/* ==== SALE E-INVOICE (IRP JSON export + IRN record) — no IRP connection ==== */
+const EI_UQC_ = { KG:'KGS', KGS:'KGS', KILOGRAM:'KGS', PCS:'PCS', PC:'PCS', PIECE:'PCS', NOS:'NOS', NO:'NOS', BOX:'BOX', BOXES:'BOX', CARTON:'CTN', CTN:'CTN', PKT:'PAC', PACK:'PAC', PAC:'PAC', DOZEN:'DOZ', DOZ:'DOZ', SET:'SET', SETS:'SET', BAG:'BAG', BAGS:'BAG', MTR:'MTR', METER:'MTR', M:'MTR', LTR:'LTR', LITRE:'LTR', L:'LTR', GM:'GMS', GMS:'GMS', GRAM:'GMS', TON:'TON', TONNE:'TON', MT:'TON', BDL:'BDL', BUNDLE:'BDL', PAIR:'PRS', PRS:'PRS', ROLL:'ROL', ROL:'ROL', SQM:'SQM', SQF:'SQF', BTL:'BTL', BOTTLE:'BTL', CAN:'CAN', TIN:'CAN', UNT:'UNT', UNIT:'UNT', UNITS:'UNT' };
+const eiUnit_ = u=>{ const k = String(u || '').trim().toUpperCase().replace(/[^A-Z]/g, ''); return EI_UQC_[k] || 'OTH'; };
+const irpDt_ = d=>String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(0, 4);
+const eiR2_ = v=>Math.round((+v || 0) * 100) / 100;
+const eiCsv_ = v=>{ let t = String(v == null ? '' : v); if(/^[=+\-@\t\r]/.test(t)) t = "'" + t; return t; };
+const eiPin_ = s=>(String(s || '').match(/\b(\d{6})\b/) || [])[1] || '';
+function eiSeller_(){
+  const f = firm_(); let loc = ''; try{ loc = localStorage.getItem('ssa_eiSellerLoc') || ''; }catch(e){}
+  return { f, loc, pin: eiPin_(f.address) };
+}
+function eiCheck_(x, v){
+  const s = eiSeller_(), f = s.f, p = [];
+  if(!['sale', 'credit_note'].includes(x.kind)) p.push('Only Sale / Credit Note can be e-invoiced.');
+  if(!f.gstin || !gstinValid_(f.gstin)) p.push('Your own GSTIN is missing or invalid (Settings).');
+  if(f.type && f.type !== 'regular') p.push('Composition dealers cannot issue e-invoices.');
+  if(!x.partyGstin || !gstinValid_(x.partyGstin)) p.push('Buyer GSTIN missing/invalid. e-Invoice is only for B2B (registered buyer).');
+  if(x.partyGstin && f.gstin && x.partyGstin === f.gstin) p.push('Buyer GSTIN is same as yours.');
+  if(!/^[A-Za-z1-9][A-Za-z0-9\/\-]{0,15}$/.test(String(x.no || ''))) p.push('Invoice no. must be max 16 chars, letters/digits/ / / -, and cannot start with 0.');
+  if(!x.partyName || String(x.partyName).trim().length < 3) p.push('Buyer name must be at least 3 characters.');
+  if(!String(x.partyAddr || '').trim()) p.push('Buyer address missing.');
+  if(!x.partyState) p.push('Buyer state missing.');
+  if(!s.loc || s.loc.length < 3) p.push('Your (seller) place/city is missing.');
+  if(!/^\d{6}$/.test(s.pin)) p.push('Your address needs a 6-digit PIN (Settings).');
+  if(!v.billLoc || v.billLoc.trim().length < 3) p.push('Bill to place is missing.');
+  if(!/^\d{6}$/.test(v.billPin || '')) p.push('Bill to PIN must be 6 digits.');
+  if(!v.shipLoc || v.shipLoc.trim().length < 3) p.push('Ship to place is missing.');
+  if(!/^\d{6}$/.test(v.shipPin || '')) p.push('Ship to PIN must be 6 digits.');
+  if(!(x.lines || []).length) p.push('No items.');
+  (x.lines || []).forEach((l, i)=>{
+    if(!/^\d{4,8}$/.test(String(l.hsn || '').trim())) p.push('Line ' + (i + 1) + ': HSN must be 4-8 digits.');
+    if(!(Number(l.qty) > 0)) p.push('Line ' + (i + 1) + ': quantity missing.');
+    if(eiUnit_(l.unit) === 'OTH' && String(l.unit || '').trim()) p.push('Line ' + (i + 1) + ': unit "' + l.unit + '" is not a standard UQC, will go as OTH.');
+    if(!String(l.desc || '').trim()) p.push('Line ' + (i + 1) + ': item name missing.');
+  });
+  if(x.status === 'cancelled') p.push('Invoice is cancelled.');
+  return p;
+}
+function eiVals_(x){
+  const s = eiSeller_(), city = t=>{ const a = String(t || '').split(/[,\n]/).map(z=>z.trim()).filter(Boolean); return a.length ? a[a.length - 1].replace(/\b\d{6}\b/, '').replace(/[-\s]+$/, '').trim() : ''; };
+  return { billLoc: x.eiBillLoc != null ? x.eiBillLoc : city(x.partyAddr), billPin: x.eiBillPin != null ? x.eiBillPin : eiPin_(x.partyAddr),
+    shipLoc: x.eiShipLoc != null ? x.eiShipLoc : (x.eiBillLoc != null ? x.eiBillLoc : city(x.shipTo || x.partyAddr)), shipPin: x.eiShipPin != null ? x.eiShipPin : (eiPin_(x.shipTo) || eiPin_(x.partyAddr)) };
+}
+function eiStatus_(x){ return x.irn ? '<b style="color:#2e7d32">IRN recorded</b>' : '<b style="color:#ef6c00">IRN pending</b>'; }
+function eiOpen_(id){
+  const x = acctInvoices.find(v=>v.id === id);
+  if(!x) return alert(BT_('Please save the bill first, then open e-Invoice.', 'पहले बिल सेव करें, फिर e-Invoice खोलें।'));
+  const old = document.getElementById('eiOv'); if(old) old.remove();
+  const v = eiVals_(x), s = eiSeller_(), pr = eiCheck_(x, v), th = (()=>{ try{ return rcmTurnover_().t > 50000000; }catch(e){ return false; } })();
+  const ov = document.createElement('div'); ov.id = 'eiOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10450;display:flex;align-items:flex-start;justify-content:center;padding:10px;overflow:auto;';
+  const inp = (id2, val, ml, ph)=>`<input id="${id2}" value="${h_(val)}" maxlength="${ml}" placeholder="${ph || ''}" style="width:100%">`;
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:620px;width:100%;padding:14px;">
+  <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0;color:#0288D1">🧾 e-Invoice - ${h_(x.no)}</h3><button class="btn" onclick="document.getElementById('eiOv').remove()">✕</button></div>
+  <div class="subtle" style="margin:4px 0">${h_(x.partyName)} · GSTIN ${h_(x.partyGstin || '-')} · ₹${h_(inr_(x.total))} · ${eiStatus_(x)}</div>
+  <div class="subtle" style="line-height:1.5">Steps: 1) Fill Bill to / Ship to place below 2) Download JSON 3) Upload it on the IRP portal (einvoice1.gst.gov.in → Bulk Generation) 4) Copy the IRN, Ack No. and Ack date back here. <b>This app does not connect to the IRP.</b></div>
+  <h4 style="margin:10px 0 4px">Place of party</h4>
+  <div style="display:grid;grid-template-columns:2fr 1fr;gap:6px">
+   <div><label>Bill to place</label>${inp('eiBL', v.billLoc, 100)}</div><div><label>Bill to PIN</label>${inp('eiBP', v.billPin, 6)}</div>
+   <div><label>Ship to place</label>${inp('eiSL', v.shipLoc, 100)}</div><div><label>Ship to PIN</label>${inp('eiSP', v.shipPin, 6)}</div>
+   <div><label>Your (seller) place</label>${inp('eiML', s.loc, 100)}</div><div class="subtle" style="align-self:end">PIN from Settings address: ${h_(s.pin || 'not found')}</div></div>
+  <div style="margin-top:8px"><button class="btn" onclick="eiSavePlace_('${h_(x.id)}')">Check &amp; save places</button></div>
+  <div id="eiChk" style="margin:8px 0">${pr.length ? '<div style="background:#ffebee;padding:8px;border-radius:8px;font-size:13px"><b>Fix before JSON:</b><br>' + pr.map(h_).join('<br>') + '</div>' : '<div style="background:#e8f5e9;padding:8px;border-radius:8px">✔ All checks passed. JSON can be downloaded.</div>'}</div>
+  ${pr.some(z=>!/not a standard UQC/.test(z)) ? '' : `<button class="btn" onclick="eiJson_('${h_(x.id)}')">⬇ Download e-Invoice JSON (IRP)</button>`}
+  <h4 style="margin:12px 0 4px">IRN details (after generating on the portal)</h4>
+  <label>IRN (64 characters)</label>${inp('eiIrn', x.irn || '', 64)}
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><div><label>Ack No.</label>${inp('eiAck', x.ackNo || '', 20)}</div><div><label>Ack date</label><input id="eiAdt" type="date" value="${h_(x.ackDt || '')}" style="width:100%"></div></div>
+  <div style="margin-top:8px;display:flex;gap:6px"><button class="btn" onclick="eiSaveIrn_('${h_(x.id)}')">Save IRN</button><button class="btn" onclick="document.getElementById('eiOv').remove()">Close</button></div>
+  <div class="subtle" style="margin-top:8px">${th ? 'Your sales look above ₹5 crore: e-invoice is likely compulsory for you. ' : ''}Once an IRN exists, do not edit the bill's amount, party or items - cancel on the portal within 24 hours instead (CA advice).</div></div>`;
+  document.body.appendChild(ov);
+}
+function eiSavePlace_(id){
+  const x = acctInvoices.find(v=>v.id === id); if(!x) return; const g = k=>document.getElementById(k).value.trim();
+  try{ localStorage.setItem('ssa_eiSellerLoc', g('eiML')); }catch(e){}
+  x.eiBillLoc = g('eiBL'); x.eiBillPin = g('eiBP'); x.eiShipLoc = g('eiSL'); x.eiShipPin = g('eiSP');
+  if(typeof acctSave_ === 'function' && !acctSave_()) return;
+  eiOpen_(id);
+}
+function eiSaveIrn_(id){
+  const x = acctInvoices.find(v=>v.id === id); if(!x) return; const g = k=>document.getElementById(k).value.trim();
+  const irn = g('eiIrn'); if(irn && !/^[0-9a-fA-F]{64}$/.test(irn)) return alert('IRN must be 64 hexadecimal characters.');
+  const ack = g('eiAck').replace(/[^\d]/g, ''); if(irn && !ack) return alert('Please enter the Ack No. as well.');
+  if(irn && acctInvoices.some(v=>v.id !== x.id && v.irn === irn.toLowerCase())) return alert('This IRN is already saved on another bill.');
+  x.irn = irn.toLowerCase(); x.ackNo = ack; x.ackDt = g('eiAdt');
+  if(typeof acctSave_ === 'function' && !acctSave_()) return;
+  eiOpen_(id);
+}
+function eiBuild_(x){
+  const s = eiSeller_(), f = s.f, v = eiVals_(x), cn = x.kind === 'credit_note', dn = x.kind === 'debit_note';
+  const fix = t=>String(t || '').replace(/[\r\n]+/g, ' ').trim();
+  const items = (x.lines || []).map((l, i)=>{
+    const q = Number(l.qty) || 0, rt = Number(l.rate) || 0, tot = eiR2_(q * rt), dis = eiR2_(tot * (Number(l.disc) || 0) / 100), ass = eiR2_(tot - dis), g = Number(l._rate != null ? l._rate : l.gst) || 0, tx = eiR2_(ass * g / 100);
+    return { SlNo: String(i + 1), PrdDesc: fix(l.desc).slice(0, 300), IsServc: /^99/.test(String(l.hsn)) ? 'Y' : 'N', HsnCd: String(l.hsn).trim(), Qty: q, Unit: eiUnit_(l.unit), UnitPrice: rt, TotAmt: tot, Discount: dis, AssAmt: ass, GstRt: g,
+      IgstAmt: x.intra ? 0 : tx, CgstAmt: x.intra ? eiR2_(tx / 2) : 0, SgstAmt: x.intra ? eiR2_(tx / 2) : 0, TotItemVal: eiR2_(ass + tx) };
+  });
+  const sum = k=>eiR2_(items.reduce((a, b)=>a + b[k], 0)), itemsTot = eiR2_(items.reduce((a, b)=>a + b.TotItemVal, 0));
+  const differs = (v.shipLoc || '').trim().toLowerCase() !== (v.billLoc || '').trim().toLowerCase() || v.shipPin !== v.billPin;
+  const stc = x.partyState, doc = {
+    Version: '1.1',
+    TranDtls: { TaxSch: 'GST', SupTyp: 'B2B', RegRev: x.reverseCharge ? 'Y' : 'N', IgstOnIntra: 'N' },
+    DocDtls: { Typ: cn ? 'CRN' : dn ? 'DBN' : 'INV', No: x.no, Dt: irpDt_(x.date) },
+    SellerDtls: { Gstin: f.gstin, LglNm: fix(f.name), Addr1: fix(f.address).slice(0, 100), Loc: fix(s.loc).slice(0, 50), Pin: Number(s.pin), Stcd: f.state },
+    BuyerDtls: { Gstin: x.partyGstin, LglNm: fix(x.partyName).slice(0, 100), Pos: String(x.pos || stc), Addr1: fix(x.partyAddr).slice(0, 100), Loc: fix(v.billLoc).slice(0, 50), Pin: Number(v.billPin), Stcd: stc },
+    ItemList: items,
+    ValDtl: { AssVal: sum('AssAmt'), CgstVal: sum('CgstAmt'), SgstVal: sum('SgstAmt'), IgstVal: sum('IgstAmt'), RndOffAmt: eiR2_(x.total - itemsTot), TotInvVal: eiR2_(x.total) }
+  };
+  if(differs) doc.ShipDtls = { LglNm: fix(x.partyName).slice(0, 100), Addr1: fix(x.shipTo || x.partyAddr).slice(0, 100), Loc: fix(v.shipLoc).slice(0, 50), Pin: Number(v.shipPin), Stcd: stc };
+  if(cn || dn){ if(x.refNo) doc.PrecDocDtls = [{ InvNo: String(x.refNo).slice(0, 16), InvDt: x.refDate ? irpDt_(x.refDate) : irpDt_(x.date) }]; }
+  return doc;
+}
+function eiJson_(id){
+  const x = acctInvoices.find(v=>v.id === id); if(!x) return;
+  const pr = eiCheck_(x, eiVals_(x)).filter(z=>!/not a standard UQC/.test(z));
+  if(pr.length) return alert(pr.join('\n'));
+  const doc = eiBuild_(x);
+  const tx = doc.ValDtl.AssVal + doc.ValDtl.CgstVal + doc.ValDtl.SgstVal + doc.ValDtl.IgstVal;
+  if(Math.abs(doc.ValDtl.RndOffAmt) > 1 && !confirm('Round-off between item totals and bill total is ₹' + doc.ValDtl.RndOffAmt + ' (portal allows about ±₹1). Download anyway?')) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify([doc], null, 2)], { type:'application/json' }));
+  a.download = 'e-invoice-' + String(x.no).replace(/[^\w-]+/g, '_') + '.json'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 800);
 }
 
 </script>
