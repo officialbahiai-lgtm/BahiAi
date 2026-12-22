@@ -7748,7 +7748,8 @@ function calcInvoice_(inv, firm){
     if(intra){ const h = round2_(groups[k] * r / 200); cgst = round2_(cgst + h); sgst = round2_(sgst + h); }
     else igst = round2_(igst + groups[k] * r / 100);
   });
-  const sub = round2_(taxable + cgst + sgst + igst), total = Math.round(sub);
+  const xs = round2_((inv.extras || []).reduce((t, e)=>t + (Number(e.amt) || 0), 0));   // other ledgers of a Tally voucher (freight, discount ...) that change the party total
+  const sub = round2_(taxable + cgst + sgst + igst + xs), total = Math.round(sub);
   Object.assign(inv, { taxable, cgst, sgst, igst, roundOff:round2_(total - sub), total, intra, pos, groups });
   return inv;
 }
@@ -8548,20 +8549,21 @@ function finEntriesRaw_(){      // every sale / purchase / voucher turned into p
     if(!inv || inv.status === 'cancelled') return;
     ctx = { type:KIND_LABEL_[inv.kind] || inv.kind, no:inv.no, note:inv.partyName || '' };
     const d = inv.date, party = (inv.partyName || 'Cash'), taxable = Number(inv.taxable) || 0, total = Number(inv.total) || 0;
-    const tax = r2_((Number(inv.cgst) || 0) + (Number(inv.sgst) || 0) + (Number(inv.igst) || 0)), ro = r2_(total - taxable - tax);
+    const tax = r2_((Number(inv.cgst) || 0) + (Number(inv.sgst) || 0) + (Number(inv.igst) || 0)), exs = (inv.extras || []).filter(e=>e && e.ledger && Number(e.amt)), exSum = r2_(exs.reduce((t, e)=>t + Number(e.amt), 0)), ro = r2_(total - taxable - tax - exSum);
+    const exPost = ()=>{ exs.forEach(e=>{ const a = Number(e.amt), k = inv.kind, cr = (k === 'sale' && a > 0) || (k === 'credit_note' && a < 0) || (k === 'purchase' && a < 0) || (k === 'debit_note' && a > 0), g = ledgerGroupOf_(e.ledger) || (cr ? 'iinc' : 'iexp'); push(d, e.ledger, g, cr ? 0 : Math.abs(a), cr ? Math.abs(a) : 0); }); };
     const pg = ledgerGroupOf_(party) === 'cash' || party.trim().toLowerCase() === 'cash' ? 'cash' : 'party';
     if(inv.kind === 'sale'){
-      push(d, party, pg, total, 0); push(d, 'Sales', 'sales', 0, taxable); push(d, 'Output GST', 'gstout', 0, tax);
+      push(d, party, pg, total, 0); push(d, 'Sales', 'sales', 0, taxable); push(d, 'Output GST', 'gstout', 0, tax); exPost();
       if(ro > 0) push(d, 'Round off', 'round', 0, ro); else if(ro < 0) push(d, 'Round off', 'round', -ro, 0);
     } else if(inv.kind === 'credit_note'){
-      push(d, party, pg, 0, total); push(d, 'Sales', 'sales', taxable, 0); push(d, 'Output GST', 'gstout', tax, 0);
+      push(d, party, pg, 0, total); push(d, 'Sales', 'sales', taxable, 0); push(d, 'Output GST', 'gstout', tax, 0); exPost();
       if(ro > 0) push(d, 'Round off', 'round', ro, 0); else if(ro < 0) push(d, 'Round off', 'round', 0, -ro);
     } else if(inv.kind === 'purchase' || inv.kind === 'debit_note'){
       const s = inv.kind === 'purchase' ? 1 : -1, rcm = !!inv.reverseCharge, claim = claimOk && inv.itcEligible !== false;
       const partyAmt = rcm ? taxable + ro : total;       // under reverse charge the supplier is paid only the taxable value
       const buy = taxable + (claim ? 0 : tax);
       const side = (name, grp, amt, debitWhenPurchase)=>{ if(!amt) return; const dr = (s > 0) === debitWhenPurchase; push(d, name, grp, dr ? amt : 0, dr ? 0 : amt); };
-      side(party, pg, partyAmt, false); side('Purchase', 'purchase', buy, true);
+      side(party, pg, partyAmt, false); side('Purchase', 'purchase', buy, true); exPost();
       if(claim) side('Input GST', 'gstin', tax, true);
       if(rcm) side('GST payable (reverse charge)', 'rcm', tax, false);
       if(!rcm){ const rr = ro; if(rr > 0) side('Round off', 'round', rr, true); else if(rr < 0) side('Round off', 'round', -rr, false); }
@@ -8654,7 +8656,8 @@ function renderFin(main){
       <table class="acct-tbl"><thead><tr><th colspan="2">Assets</th></tr></thead><tbody>
         ${b.fixed ? finRow_('Fixed assets', b.fixed) : ''}${b.otherAssets ? finRow_('Other assets', b.otherAssets) : ''}${finRow_('Closing stock', b.stockClose)}${parts(b.debtors)}
         ${b.gstCredit ? finRow_('GST input credit', b.gstCredit) : ''}${finRow_('Cash-in-hand', b.cash)}${finRow_('Bank accounts', b.bank)}${finRow_('Total', b.assetTotal, true)}</tbody></table></div>
-      <div style="margin-top:8px;font-weight:700;${Math.abs(b.diff) < 0.01 ? 'color:#1e8449;' : 'color:#c0392b;'}">${Math.abs(b.diff) < 0.01 ? '✓ Balance sheet is balanced' : 'Difference ' + inr_(Math.abs(b.diff)) + ' - please check the entries'}</div>`;
+      <div style="margin-top:8px;font-weight:700;${Math.abs(b.diff) < 0.01 ? 'color:#1e8449;' : 'color:#c0392b;'}">${Math.abs(b.diff) < 0.01 ? '✓ Balance sheet is balanced' : 'Difference ' + inr_(Math.abs(b.diff)) + ' - please check the entries'}</div>
+      ${finOpenNote_(R.O)}`;
   } else {
     const rows = R.tb.slice().sort((a, b)=>(FIN_GROUP_LABEL_[a.grp] || '').localeCompare(FIN_GROUP_LABEL_[b.grp] || '') || a.name.localeCompare(b.name));
     body = `<table class="acct-tbl"><thead><tr><th>Ledger</th><th>Group</th><th class="r">Debit</th><th class="r">Credit</th></tr></thead><tbody>` +
@@ -9066,7 +9069,7 @@ function acctCalc_(){
   }
   const el = document.getElementById('acctTot'); if(!el) return;
   const sale = !isPur_(d.kind), tax = sale && f.type !== 'regular' ? '' : [d.cgst ? `<div>CGST <b>${inr_(d.cgst)}</b></div><div>SGST <b>${inr_(d.sgst)}</b></div>` : '', d.igst ? `<div>IGST <b>${inr_(d.igst)}</b></div>` : ''].join('');
-  el.innerHTML = `<div>${BT_('Taxable','टैक्सेबल')} <b>${inr_(d.taxable)}</b></div>${tax}${d.roundOff ? `<div>${BT_('Round off','राउंड ऑफ')} <b>${inr_(d.roundOff)}</b></div>` : ''}<div class="g">${BT_('Total','कुल')} ₹ <b>${inr_(d.total)}</b></div>${sale && f.type !== 'regular' ? `<div class="subtle">${BT_('No GST is charged (Bill of Supply).','GST नहीं लगेगा (Bill of Supply)।')}</div>` : ''}`;
+  el.innerHTML = `<div>${BT_('Taxable','टैक्सेबल')} <b>${inr_(d.taxable)}</b></div>${tax}${(d.extras || []).map(e=>`<div>${escapeHtml(e.ledger)} <b>${inr_(e.amt)}</b></div>`).join('')}${d.roundOff ? `<div>${BT_('Round off','राउंड ऑफ')} <b>${inr_(d.roundOff)}</b></div>` : ''}<div class="g">${BT_('Total','कुल')} ₹ <b>${inr_(d.total)}</b></div>${sale && f.type !== 'regular' ? `<div class="subtle">${BT_('No GST is charged (Bill of Supply).','GST नहीं लगेगा (Bill of Supply)।')}</div>` : ''}`;
 }
 function acctSaveInvoice_(){
   const d = acctDraft_, f = firm_(), err = m=>{ document.getElementById('acctMsg').innerHTML = `<div class="msg err">${m}</div>`; };
@@ -9169,6 +9172,7 @@ function acctPdfBlob_(inv){
   let ty = doc.lastAutoTable.finalY + 5; const right = W - M, line = (a, b, bold)=>{ doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.text(a, right - 70, ty); doc.text(b, right, ty, { align:'right' }); ty += 5; };
   doc.setFontSize(9.5); line('Taxable value', inr_(inv.taxable));
   if(tax) Object.keys(inv.groups).map(Number).filter(r=>r > 0).sort((a, b)=>a - b).forEach(r=>{ const tv = inv.groups[r]; if(inv.intra){ line('CGST @ ' + (r / 2) + '%', inr_(round2_(tv * r / 200))); line('SGST @ ' + (r / 2) + '%', inr_(round2_(tv * r / 200))); } else line('IGST @ ' + r + '%', inr_(round2_(tv * r / 100))); });
+  (inv.extras || []).forEach(e=>line(String(e.ledger), inr_(e.amt)));
   if(inv.roundOff) line('Round off', inr_(inv.roundOff));
   doc.setFontSize(11); line('TOTAL (Rs.)', inr_(inv.total), true); ty = Math.max(ty, hsnEnd + 3);
   doc.setFontSize(9); doc.setFont('helvetica', 'italic'); doc.text(rupeesInWords_(inv.total), M, ty + 1); ty += 8;
@@ -9643,7 +9647,7 @@ let lastPE = '';
       if(!hsn) addIssue('Warning', 'Stock item', n, 'HSN code is missing (not on the item and not on its stock group "' + (grp || 'Primary') + '")', 'In Tally set HSN/SAC on the item or its stock group, then export again - or fill it in this app (it can also be completed by importing the same file again)');
       if(!gstKnown) addIssue('Warning', 'Stock item', n, 'GST rate is not stated for this item', 'Set the GST rate on the item or its stock group in Tally');
       const ob = q(el, 'OPENINGBALANCE'), qty = num(ob), val = Math.abs(num(q(el, 'OPENINGVALUE'))), rate = num(q(el, 'OPENINGRATE')) || (qty ? val / qty : 0);
-      if(ex){ st.dup++; const ch = fillRec(ex, { hsn, gst:gstKnown ? gst : 0, group:grp, openValue:val }); if(ch) fillMap.set(lc(n), ch); return; }
+      if(ex){ st.dup++; const ch = fillRec(ex, { hsn, gst:gstKnown ? gst : 0, group:grp, openQty:qty > 0 ? qty : '', openRate:rate || '', openValue:val }); if(ch) fillMap.set(lc(n), ch); return; }
       const unit = q(el, 'BASEUNITS') || (ob.match(/[A-Za-z][\w.]*$/) || [''])[0] || unitDefault_();
       addGroup(grp);
       const au = q(el, 'ADDITIONALUNITS'), cv = num(q(el, 'CONVERSION')), dn = num(q(el, 'DENOMINATOR')), mr = el.getElementsByTagName('MRPRATE')[0];
@@ -9677,14 +9681,16 @@ let lastPE = '';
     if(q(el, 'ISOPTIONAL') === 'Yes'){ skipWhy('optional'); return; }
     const status = q(el, 'ISCANCELLED') === 'Yes' ? 'cancelled' : 'active', no = q(el, 'VOUCHERNUMBER'), now = new Date().toISOString();
     const ents = kids(el, ['ALLLEDGERENTRIES.LIST', 'LEDGERENTRIES.LIST']).map(e=>({ name:q(e, 'LEDGERNAME'), amt:num(q(e, 'AMOUNT')), party:q(e, 'ISPARTYLEDGER') === 'Yes' })).filter(e=>e.name);
-    { const bal = r2_(ents.reduce((t, e)=>t + e.amt, 0)); if(ents.length && Math.abs(bal) > 1) addIssue('Warning', 'Voucher', curV.ref, 'Debit and credit differ by ' + Math.abs(bal), 'Check this voucher in Tally (it is imported as it is, so the books may not tally)', curV.date); }
+    const allocEnts = []; kids(el, ['ALLINVENTORYENTRIES.LIST', 'INVENTORYENTRIES.LIST']).forEach(ie=>kids(ie, ['ACCOUNTINGALLOCATIONS.LIST']).forEach(a=>{ const nm = q(a, 'LEDGERNAME'); if(nm) allocEnts.push({ name:nm, amt:num(q(a, 'AMOUNT')) }); }));
+    { const bal = r2_(ents.reduce((t, e)=>t + e.amt, 0) + allocEnts.reduce((t, e)=>t + e.amt, 0)); if(ents.length && Math.abs(bal) > 1) addIssue('Warning', 'Voucher', curV.ref, 'Debit and credit differ by ' + Math.abs(bal), 'Check this voucher in Tally (it is imported as it is, so the books may not tally)', curV.date); }
     if(kind === 'sale' || kind === 'purchase' || kind === 'credit_note' || kind === 'debit_note'){
       const sale = !isPur_(kind), pName = q(el, 'PARTYLEDGERNAME') || (ents.find(e=>e.party) || {}).name || '', tx = { cg:0, sg:0, ig:0 };
-      let gTot = 0, gName = '', gMax = 0;
+      let gTot = 0, gName = '', gMax = 0; const exArr = [], allocSet = new Set(allocEnts.map(e=>lc(e.name))), pEnt = ents.find(e=>lc(e.name) === lc(pName)), psg = pEnt && pEnt.amt ? (pEnt.amt > 0 ? 1 : -1) : (kind === 'sale' || kind === 'debit_note' ? -1 : 1);
       ents.forEach(e=>{
         const a = Math.abs(e.amt); if(lc(e.name) === lc(pName)) return;
         if(parents[lc(e.name)] === 'tax' || /\b(cgst|sgst|utgst|igst)\b/i.test(e.name)){ if(/igst/i.test(e.name)) tx.ig += a; else if(/cgst/i.test(e.name)) tx.cg += a; else tx.sg += a; }
-        else if(!/round/i.test(e.name)){ gTot += a; if(a > gMax){ gMax = a; gName = e.name; } }
+        else if(!/round/i.test(e.name)){ gTot += a; if(a > gMax){ gMax = a; gName = e.name; }
+          const eg = parents[lc(e.name)] || lgOf(e.name); if(!allocSet.has(lc(e.name)) && eg !== 'sales' && eg !== 'purchase' && !isCB(e.name) && e.amt) exArr.push({ ledger:e.name, amt:r2_(-e.amt * psg) }); }
       });
       const lines = [];
       kids(el, ['ALLINVENTORYENTRIES.LIST', 'INVENTORYENTRIES.LIST']).forEach(ie=>{
@@ -9694,7 +9700,7 @@ let lastPE = '';
         let rate = num(q(ie, 'RATE')); if(!rate) rate = r2_(amount / ((qty * (1 - disc / 100)) || 1));
         lines.push({ desc:nm, hsn:'', qty, unit, rate, disc, gst:0, altQty:pq.an > 0 ? Math.abs(pq.an) : '', altUnit:pq.an > 0 ? pq.au : '' });
       });
-      const synthetic = !lines.length; if(synthetic) lines.push({ desc:gName || (sale ? 'Sales' : 'Purchase'), hsn:'', qty:1, unit:unitDefault_(), rate:r2_(gTot), disc:0, gst:0 });
+      const synthetic = !lines.length; if(synthetic) exArr.length = 0; if(synthetic) lines.push({ desc:gName || (sale ? 'Sales' : 'Purchase'), hsn:'', qty:1, unit:unitDefault_(), rate:r2_(gTot), disc:0, gst:0 });
       const val = l=>l.qty * l.rate * (1 - l.disc / 100), taxable = lines.reduce((t, l)=>t + val(l), 0), taxAmt = tx.cg + tx.sg + tx.ig, pct = taxable > 0 ? near(taxAmt / taxable * 100) : 0;
       const byItem = lines.reduce((t, l)=>t + val(l) * igst(l.desc) / 100, 0), useItem = !synthetic && lines.every(l=>findI(l.desc)) && Math.abs(byItem - taxAmt) < 1;
       lines.forEach(l=>{ const it = findI(l.desc); if(it && l.altQty && l.altUnit && !it.altUnit && l.qty){ it.altUnit = l.altUnit; it.altConv = Math.round(l.qty / l.altQty * 1000) / 1000; } if(it && it.mrp) l.mrp = it.mrp; l.gst = useItem ? igst(l.desc) : pct; l.hsn = ihsn(l.desc); });
@@ -9709,6 +9715,7 @@ let lastPE = '';
         addIssue('Warning', 'Voucher', curV.ref, 'Number ' + base + ' is already used by a different voucher (other date / party) - saved as ' + inv.no, 'Normal when two Tally voucher types share one number series', curV.date);
       }
       invKeys.add(key); sigAdd(invSig, key, mine);
+      if(exArr.length){ inv.extras = exArr; exArr.forEach(e=>{ if(!lgOf(e.ledger)) ledgers[lc(e.ledger)] = parents[lc(e.ledger)] || ((e.amt > 0) === (kind === 'sale' || kind === 'credit_note') ? 'iinc' : 'iexp'); }); }
       calcInvoice_(inv, f);
       { const pe = ents.find(e=>lc(e.name) === lc(pName)); const pa = pe ? Math.abs(pe.amt) : 0; if(pa && !synthetic && Math.abs(pa - inv.total) > 1) addIssue('Warning', 'Voucher', curV.ref, 'Party total in Tally is ' + r2_(pa) + ' but the app calculated ' + inv.total + (pName ? ' (' + pName + ')' : ''), 'Usually extra ledgers in the voucher (freight, packing, discount) or tax on those; the app keeps items and GST only', curV.date); }
       if(!synthetic) lines.forEach(l=>{ if(!findI(l.desc)){ addIssue('Warning', 'Stock item', l.desc, 'Used in voucher ' + curV.ref + ' but not found in the masters - created with the company default HSN / GST', 'Import the Masters file first (or check the item name spelling in Tally)', curV.date); } if(!findI(l.desc)) addItem({ id:uid(), name:l.desc, group:'', unit:l.unit, hsn:coDef_().hsn, gst:l.gst, openQty:'', purchaseRate:sale ? 0 : l.rate, markupPct:0, saleRate:sale ? l.rate : 0 }); });
@@ -10718,10 +10725,12 @@ function finBsTally_(asOn, detail, partyWise){
   else if(diff < -0.004){ As.push({ n:'Difference in books', g:-diff, cls:'grp' }); tA = r2_(tA - diff); }
   return { Ls, As, tL:r2_(tL), tA:r2_(tA), diff };
 }
+function finOpenNote_(O){ if(!O || Math.abs(O.capital) < 1) return ''; const noOp = stockItems.filter(i=>!(Number(i.openQty) > 0) && !(Number(i.openValue) > 0)).length;
+  return `<div style="margin-top:8px;padding:8px;border-radius:8px;background:#fff3e0;font-size:13px;line-height:1.5;"><b>${escapeHtml(O.capName)}: ${inr_(O.capital)}</b> - the opening balances brought in do not balance by this amount, and it is shown in Capital so the sheet balances. Opening stock now counted: ${inr_(O.stock)}${noOp ? ` · ${noOp} stock item(s) have no opening quantity/value` : ''}. Usual cause: <b>opening stock missing</b> - import the Tally <i>Stock Items</i> master (with opening balances) again; it fills the empty opening quantity and value without changing anything else. Then compare Closing Stock with Tally.</div>`; }
 function finBsHtml_(asOn){
   const D = finBsTally_(asOn, finDetail === 'detail', finPartyWise), lab = 'as at ' + dmy_(asOn);
   return `<table class="st-tbl">${stHead_('Liabilities', 'Assets', lab, lab)}<tbody>${stZip_(D.Ls, D.As)}${stTot_(D.tL, D.tA)}</tbody></table>
-    <div style="margin-top:8px;font-weight:700;${Math.abs(D.diff) < 0.01 ? 'color:#1e8449;' : 'color:#c0392b;'}">${Math.abs(D.diff) < 0.01 ? '✓ Balance sheet is balanced' : 'Difference ' + inr_(Math.abs(D.diff)) + ' - please check the entries (opening balances / unknown ledgers)'}</div>`;
+    <div style="margin-top:8px;font-weight:700;${Math.abs(D.diff) < 0.01 ? 'color:#1e8449;' : 'color:#c0392b;'}">${Math.abs(D.diff) < 0.01 ? '✓ Balance sheet is balanced' : 'Difference ' + inr_(Math.abs(D.diff)) + ' - please check the entries (opening balances / unknown ledgers)'}</div>${finOpenNote_(D.O || (finCompute_('', asOn) || {}).O)}`;
 }
 
 function renderFin(main){
