@@ -7669,7 +7669,7 @@ function openBackup(){
     <div class="subtle" style="margin:4px 0 8px;">${BT_('Adds what is missing. Nothing you already have is changed or removed.','जो कमी है वह जुड़ जाएगा। मौजूदा कुछ भी बदलेगा या हटेगा नहीं।')}</div>
     <button class="btn-pill ghost" style="width:100%;" onclick="document.getElementById('bkFile').click()">📂 ${BT_('Choose backup file (.json)','बैकअप फाइल चुनें (.json)')}</button>
     <input type="file" id="bkFile" accept=".json,application/json" style="display:none" onchange="bkRestoreFile(this.files[0]);this.value=''">` : ''}
-    <div id="bkMsg" style="margin-top:10px;"></div>
+    <div id="safeBox"></div><div id="bkMsg" style="margin-top:10px;"></div>
   </div>`;
   document.body.appendChild(ov);
   ov.addEventListener('click', e=>{ if(e.target === ov) ov.remove(); });
@@ -14353,6 +14353,353 @@ function eiJson_(id){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify([doc], null, 2)], { type:'application/json' }));
   a.download = 'e-invoice-' + String(x.no).replace(/[^\w-]+/g, '_') + '.json'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 800);
 }
+
+</script>
+<script>
+/* ==== SAFE DATA: offline auto-backup, full backup/restore, recycle bin, terms ==== */
+const SAFE_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'acctLedgers', 'acctOpening', 'acctNumbering', 'stockItems', 'stockGroups', 'bookings', 'activityLog', 'companyProfile'];
+const SAFE_TERMS_V_ = 'T1-2026-12';
+const safeOk_ = ()=>!!(typeof currentStaff !== 'undefined' && currentStaff && !(typeof isCustomerUser_ === 'function' && isCustomerUser_()));
+const safeLs_ = (k, v)=>{ try{ if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){} return null; };
+const safeDay_ = d=>{ const x = d || new Date(), p = n=>String(n).padStart(2, '0'); return x.getFullYear() + p(x.getMonth() + 1) + p(x.getDate()); };
+const safeFmt_ = iso=>{ try{ return new Date(iso).toLocaleString(); }catch(e){ return iso || ''; } };
+function safeDb_(){
+  return new Promise(res=>{ try{ const r = indexedDB.open('ssa_safe', 1);
+    r.onupgradeneeded = ()=>{ try{ r.result.createObjectStore('snap', { keyPath:'id' }); r.result.createObjectStore('meta'); }catch(e){} };
+    r.onsuccess = ()=>res(r.result); r.onerror = ()=>res(null); r.onblocked = ()=>res(null); }catch(e){ res(null); } });
+}
+async function safeIdb_(store, mode, fn){
+  const db = await safeDb_(); if(!db) return null;
+  return new Promise(res=>{ try{ const tx = db.transaction(store, mode), st = tx.objectStore(store), r = fn(st); let out = null;
+    if(r) r.onsuccess = ()=>{ out = r.result; }; tx.oncomplete = ()=>{ res(out); db.close(); }; tx.onerror = tx.onabort = ()=>{ res(null); db.close(); }; }catch(e){ res(null); } });
+}
+async function safeGz_(str){ if(typeof CompressionStream === 'undefined') return new Blob([str]); try{ return await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).blob(); }catch(e){ return new Blob([str]); } }
+async function safeUnGz_(blob){
+  const h = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  if(h[0] === 0x1f && h[1] === 0x8b && typeof DecompressionStream !== 'undefined') return await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return await blob.text();
+}
+async function safeSha_(t){ try{ const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2, '0')).join(''); }catch(e){ return ''; } }
+async function safeDump_(){
+  const data = {}, counts = {};
+  SAFE_KEYS_.forEach(k=>{ const raw = lsGetBig_('ssa_' + k); if(raw == null || raw === '') return; let v; try{ v = JSON.parse(raw); }catch(e){ v = raw; } data[k] = v; if(Array.isArray(v)) counts[k] = v.length; });
+  const sum = await safeSha_(JSON.stringify(data));
+  return { text: JSON.stringify({ app:'allinone-bahi-full', v:2, createdAt:new Date().toISOString(), createdBy:(currentStaff && currentStaff.name) || '', firm:(typeof COMPANY_NAME !== 'undefined' ? COMPANY_NAME : ''), counts, sum, data }), counts };
+}
+const safeTotal_ = c=>Object.keys(c || {}).reduce((t, k)=>t + (c[k] || 0), 0);
+const safeSig_ = ()=>SAFE_KEYS_.map(k=>{ const v = lsGetBig_('ssa_' + k); return v ? v.length : 0; }).join('.');
+/* ---- layer 1: rolling snapshots inside this browser (no internet needed) ---- */
+async function safeSnap_(why, force){
+  if(!safeOk_()) return false;
+  const sig = safeSig_(); if(!force && sig === safeLs_('ssa_safeSig')) return false;
+  const last = +safeLs_('ssa_safeSnapAt') || 0; if(!force && Date.now() - last < 30 * 60 * 1000) return false;
+  const d = await safeDump_(); if(safeTotal_(d.counts) === 0 && !force) return false;   // never store an empty state as a "backup"
+  const blob = await safeGz_(d.text), at = new Date().toISOString();
+  await safeIdb_('snap', 'readwrite', st=>st.put({ id:at, at, why:why || 'auto', counts:d.counts, total:safeTotal_(d.counts), size:blob.size, blob }));
+  safeLs_('ssa_safeSig', sig); safeLs_('ssa_safeSnapAt', String(Date.now()));
+  await safePrune_(); return true;
+}
+async function safeList_(){ const all = await safeIdb_('snap', 'readonly', st=>st.getAll()); return (all || []).sort((a, b)=>a.id < b.id ? 1 : -1); }
+async function safePrune_(){
+  const all = await safeList_(), keep = new Set(), byDay = {};
+  all.slice(0, 3).forEach(s=>keep.add(s.id));
+  all.forEach(s=>{ const d = s.id.slice(0, 10); if(!byDay[d] || s.total > byDay[d].total) byDay[d] = s; });   // per day keep the fullest one
+  Object.keys(byDay).sort().reverse().slice(0, 14).forEach(d=>keep.add(byDay[d].id));
+  const del = all.filter(s=>!keep.has(s.id)); if(del.length) await safeIdb_('snap', 'readwrite', st=>{ del.forEach(s=>st.delete(s.id)); return null; });
+}
+/* ---- layer 2: a real file on this phone / computer ---- */
+const safeFirm_ = ()=>String((typeof COMPANY_NAME !== 'undefined' ? COMPANY_NAME : 'App')).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'App';
+const safeFileName_ = ()=>'Bahi-Backup-' + safeFirm_().slice(0, 24) + '-' + safeDay_() + '.json';
+const safeCsvCell_ = v=>{ let t = v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)); if(/^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+const safeCsv_ = (rows)=>'\ufeff' + rows.map(r=>r.map(safeCsvCell_).join(',')).join('\r\n');
+function safeFyKey_(iso){ const y = +String(iso).slice(0, 4), m = +String(iso).slice(5, 7); const a = m >= 4 ? y : y - 1; return a + '-' + String(a + 1).slice(2); }
+/* everything a person needs to read or re-create the books without this app */
+async function safeFiles_(){
+  const files = [], put = (path, data)=>files.push({ path, data });
+  const d = await safeDump_(); put('Bahi-Backup-' + safeFirm_() + '-' + safeDay_() + '.json', d.text);
+  try{   // Tally XML: Masters + Transactions of every financial year
+    const m = tMasters_(); if(m && m.length) put('Tally/Tally-Masters.xml', tEnvelope_('All Masters', m));
+    const by = (a, b)=>a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.no) < String(b.no) ? -1 : 1, grp = {};
+    acctInvoices.filter(x=>x && x.status !== 'cancelled' && x.date).sort(by).forEach(x=>{ (grp[safeFyKey_(x.date)] = grp[safeFyKey_(x.date)] || []).push(tInvoice_(x)); });
+    acctVouchers.filter(x=>x && x.status !== 'cancelled' && x.date).sort(by).forEach(x=>{ (grp[safeFyKey_(x.date)] = grp[safeFyKey_(x.date)] || []).push(tVoucher_(x)); });
+    Object.keys(grp).sort().forEach(fy=>put('Tally/Transactions-FY-' + fy + '.xml', tEnvelope_('Vouchers', grp[fy])));
+  }catch(e){ console.error('safe tally', e); put('Tally/ERROR.txt', 'Tally files could not be made: ' + (e && e.message)); }
+  try{   // plain tables that open in Excel
+    put('Readable/Parties.csv', safeCsv_([['Name', 'Group', 'GSTIN', 'State', 'Address', 'Opening']].concat(acctParties.map(p=>[p.name, p.group || p.grp || '', p.gstin, p.state, p.addr, p.open]))));
+    put('Readable/StockItems.csv', safeCsv_([['Name', 'Group', 'Unit', 'HSN', 'GST %', 'Opening qty', 'Opening rate', 'Opening value']].concat(stockItems.map(i=>[i.name, i.group, i.unit, i.hsn, i.gst, i.openQty, i.openRate, i.openValue]))));
+    put('Readable/Invoices.csv', safeCsv_([['Type', 'No', 'Date', 'Party', 'GSTIN', 'Taxable', 'CGST', 'SGST', 'IGST', 'Round off', 'Total', 'Status', 'IRN']].concat(acctInvoices.map(i=>[i.kind, i.no, i.date, i.partyName, i.partyGstin, i.taxable, i.cgst, i.sgst, i.igst, i.roundOff, i.total, i.status || 'active', i.irn || '']))));
+    const L = [['Type', 'No', 'Date', 'Party', 'Item', 'HSN', 'Qty', 'Unit', 'Rate', 'Disc %', 'GST %']];
+    acctInvoices.forEach(i=>(i.lines || []).forEach(l=>L.push([i.kind, i.no, i.date, i.partyName, l.desc, l.hsn, l.qty, l.unit, l.rate, l.disc, l.gst])));
+    put('Readable/Invoice-items.csv', safeCsv_(L));
+    put('Readable/Vouchers.csv', safeCsv_([['Type', 'No', 'Date', 'Party / ledger', 'Amount', 'Narration', 'Status']].concat(acctVouchers.map(v=>[v.kind, v.no, v.date, v.party || (v.lines && v.lines.map(l=>l.ledger).join('; ')) || '', v.amount != null ? v.amount : (v.lines ? v.lines.reduce((t, l)=>t + (Number(l.dr) || 0), 0) : ''), v.narration, v.status || 'active']))));
+  }catch(e){ console.error('safe csv', e); }
+  put('README.txt', [
+    'BAHI BACKUP - ' + (typeof COMPANY_NAME !== 'undefined' ? COMPANY_NAME : '') + ' - made ' + new Date().toLocaleString(), '',
+    'ENGLISH',
+    '1) Bahi-Backup-*.json  = complete copy. Restore: open the app > Backup & Restore > "Restore from a full backup file".',
+    '2) Tally folder       = Tally XML files. In Tally Prime: open the company > Import > Masters (Tally-Masters.xml) FIRST, then Import > Transactions for each year file. Test in a sample company first.',
+    '3) Readable folder    = CSV tables; open in Excel / Google Sheets. They need no software.', '',
+    'HINDI / HINGLISH',
+    '1) JSON file = poori copy. App me Backup & Restore > "Restore from a full backup file" se wapas aata hai.',
+    '2) Tally folder = Tally ke liye XML. Tally me company kholo > Import > pehle Masters, phir har saal ki Transactions file. Pehle sample company me try karo.',
+    '3) Readable folder = Excel me khulne wali CSV files. Koi software nahi chahiye.'].join('\r\n'));
+  return files;
+}
+/* minimal ZIP (stored, no compression) so ONE file holds everything on a phone */
+const safeCrcT_ = (()=>{ const t = new Uint32Array(256); for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const safeCrc_ = u8=>{ let c = 0xFFFFFFFF; for(let i = 0; i < u8.length; i++) c = safeCrcT_[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function safeZip_(files){
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0; const w16 = (a, v)=>a.push(v & 255, (v >> 8) & 255), w32 = (a, v)=>a.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+  const dt = new Date(), dosT = (dt.getHours() << 11) | (dt.getMinutes() << 5) | (dt.getSeconds() >> 1), dosD = ((dt.getFullYear() - 1980) << 9) | ((dt.getMonth() + 1) << 5) | dt.getDate();
+  files.forEach(f=>{
+    const nm = enc.encode(f.path), data = typeof f.data === 'string' ? enc.encode(f.data) : f.data, crc = safeCrc_(data), h = [];
+    w32(h, 0x04034b50); w16(h, 20); w16(h, 0x0800); w16(h, 0); w16(h, dosT); w16(h, dosD); w32(h, crc); w32(h, data.length); w32(h, data.length); w16(h, nm.length); w16(h, 0);
+    parts.push(new Uint8Array(h), nm, data);
+    const c = []; w32(c, 0x02014b50); w16(c, 20); w16(c, 20); w16(c, 0x0800); w16(c, 0); w16(c, dosT); w16(c, dosD); w32(c, crc); w32(c, data.length); w32(c, data.length); w16(c, nm.length); w16(c, 0); w16(c, 0); w16(c, 0); w16(c, 0); w32(c, 0); w32(c, off);
+    cen.push(new Uint8Array(c), nm); off += h.length + nm.length + data.length;
+  });
+  let cl = 0; cen.forEach(x=>{ cl += x.length; }); const e = []; w32(e, 0x06054b50); w16(e, 0); w16(e, 0); w16(e, files.length); w16(e, files.length); w32(e, cl); w32(e, off); w16(e, 0);
+  return new Blob(parts.concat(cen, [new Uint8Array(e)]), { type:'application/zip' });
+}
+async function safeUnzipJson_(file){   // finds the Bahi-Backup json inside our own (stored) zip
+  const u8 = new Uint8Array(await file.arrayBuffer()), dv = new DataView(u8.buffer); let p = 0;
+  while(p + 30 < u8.length && dv.getUint32(p, true) === 0x04034b50){
+    const method = dv.getUint16(p + 8, true), csz = dv.getUint32(p + 18, true), nl = dv.getUint16(p + 26, true), xl = dv.getUint16(p + 28, true), name = new TextDecoder().decode(u8.slice(p + 30, p + 30 + nl)), st = p + 30 + nl + xl;
+    if(/^Bahi-Backup-.*\.json$/.test(name) && method === 0) return new TextDecoder().decode(u8.slice(st, st + csz));
+    p = st + csz;
+  }
+  return null;
+}
+async function safeDownloadNow_(){
+  const files = await safeFiles_(), blob = safeZip_(files);
+  bkDownload_(blob, 'Bahi-FullBackup-' + safeFirm_() + '-' + safeDay_() + '.zip');
+  safeLs_('ssa_safeFileDay', safeDay_()); safeLs_('ssa_lastBackupAt', new Date().toISOString()); safeBar_(); return { files };
+}
+const safeHasDir_ = ()=>typeof window.showDirectoryPicker === 'function';
+async function safeFolderSetup_(){
+  try{ const h = await window.showDirectoryPicker({ mode:'readwrite' }); await safeIdb_('meta', 'readwrite', st=>st.put(h, 'dir')); await safeFolderWrite_(true); safeRender_(); }
+  catch(e){ if(e && e.name !== 'AbortError') alert('Folder could not be used: ' + (e.message || e)); }
+}
+async function safeWriteIn_(root, path, data){
+  const parts = path.split('/'), name = parts.pop(); let d = root;
+  for(const p of parts) d = await d.getDirectoryHandle(p, { create:true });
+  const fh = await d.getFileHandle(name, { create:true }), w = await fh.createWritable(); await w.write(data); await w.close();
+}
+/* Folder layout:  <chosen folder>/<Firm>/Latest/...   and   <chosen folder>/<Firm>/Daily/Bahi-Backup-...-YYYYMMDD.json (last 30 kept) */
+async function safeFolderWrite_(ask){
+  const h = await safeIdb_('meta', 'readonly', st=>st.get('dir')); if(!h) return 'none';
+  try{
+    let p = await h.queryPermission({ mode:'readwrite' });
+    if(p !== 'granted'){ if(!ask) return 'perm'; p = await h.requestPermission({ mode:'readwrite' }); if(p !== 'granted') return 'perm'; }
+    const base = safeFirm_(), files = await safeFiles_();
+    for(const f of files) await safeWriteIn_(h, base + '/Latest/' + f.path, f.data);
+    const j = files[0]; await safeWriteIn_(h, base + '/Daily/' + j.path, j.data);
+    const dd = await (await h.getDirectoryHandle(base)).getDirectoryHandle('Daily'), names = [];
+    for await (const [n, e] of dd.entries()) if(e.kind === 'file' && /^Bahi-Backup-.*-\d{8}\.json$/.test(n)) names.push(n);
+    names.sort((a, b)=>a.slice(-13) < b.slice(-13) ? 1 : -1).slice(30).forEach(n=>dd.removeEntry(n).catch(()=>{}));
+    safeLs_('ssa_safeFileDay', safeDay_()); safeLs_('ssa_lastBackupAt', new Date().toISOString()); return 'ok';
+  }catch(e){ console.error('folder write', e); return 'err'; }
+}
+function safeBar_(){
+  let bar = document.getElementById('safeBar'); const due = safeOk_() && safeLs_('ssa_safeFileDay') !== safeDay_() && safeLs_('ssa_safeBarOff') !== safeDay_() && safeTotal_({ a:(acctInvoices || []).length, b:(bookings || []).length, c:(acctVouchers || []).length }) > 0;
+  if(!due){ if(bar) bar.remove(); return; }
+  if(!bar){ bar = document.createElement('div'); bar.id = 'safeBar'; bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9300;background:#0d47a1;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 14px rgba(0,0,0,.35);font-size:14px;'; document.body.appendChild(bar); }
+  const dir = safeHasDir_();
+  bar.innerHTML = `<span style="flex:1;min-width:160px;">💾 ${BT_('Save today\'s backup on this device (works offline)', 'आज का बैकअप इस डिवाइस में सेव करें (बिना इंटरनेट)')}</span><button class="btn-pill" style="background:#fff;color:#0d47a1;" onclick="safeBarGo_()">${BT_('Save now', 'अभी सेव करें')}</button><button class="btn-pill ghost" style="color:#fff;border-color:#fff;" onclick="safeLs_('ssa_safeBarOff', safeDay_());safeBar_()">✕</button>`;
+}
+async function safeBarGo_(){ const r = safeHasDir_() ? await safeFolderWrite_(true) : 'none'; if(r !== 'ok') await safeDownloadNow_(); safeBar_(); safeRender_(); }
+/* ---- restore ---- */
+function safeParse_(raw){ try{ return JSON.parse(raw); }catch(e){ return null; } }
+async function safeCheck_(d){
+  if(!d || d.app !== 'allinone-bahi-full' || !d.data || typeof d.data !== 'object') return 'This is not a full backup file.';
+  if(d.sum){ const s = await safeSha_(JSON.stringify(d.data)); if(s && s !== d.sum) return 'This backup file is damaged or was edited (checksum does not match). It was not used.'; }
+  return '';
+}
+function safeSet_(k, v){
+  const m = { acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, bookings:x=>{ bookings = x; }, activityLog:x=>{ activityLog = x; } };
+  if(m[k]) m[k](v);
+  if(k === 'companyProfile'){ try{ if(typeof bizApply_ === 'function') bizApply_(v); }catch(e){} }
+  storageSet(k, JSON.stringify(v));
+}
+function safeMerge_(cur, add){
+  if(Array.isArray(add)){ cur = Array.isArray(cur) ? cur : []; const key = x=>x && (x.id || x.name || x.email), have = new Set(cur.map(key)); return cur.concat(add.filter(x=>key(x) && !have.has(key(x)))); }
+  if(add && typeof add === 'object'){ const o = Object.assign({}, add, cur || {}); if(add.ledgerMeta || (cur && cur.ledgerMeta)) o.ledgerMeta = Object.assign({}, add.ledgerMeta || {}, (cur && cur.ledgerMeta) || {}); return o; }
+  return cur == null ? add : cur;
+}
+async function safeApply_(d, mode, label){
+  if(!isOwnerUser_()) return alert('Only the owner can restore.');
+  const bad = await safeCheck_(d); if(bad) return alert(bad);
+  const c = d.counts || {}, txt = Object.keys(c).map(k=>k + ': ' + c[k]).join(', ');
+  if(!confirm((mode === 'replace' ? 'REPLACE ALL current accounting data with this backup' : 'ADD the missing records from this backup (nothing existing is changed)') + '\n' + (label || '') + '\n' + txt + '\n\n' + (mode === 'replace' ? 'A safety copy of today\'s data is kept first. Replaced data also goes to the online copy. Continue?' : 'Continue?'))) return;
+  await safeSnap_('before-restore', true);
+  SAFE_KEYS_.forEach(k=>{ if(!(k in d.data)) return; const cur = safeParse_(lsGetBig_('ssa_' + k)); safeSet_(k, mode === 'replace' ? d.data[k] : safeMerge_(cur, d.data[k])); });
+  safeLs_('ssa_safeSig', ''); try{ render(); }catch(e){} safeRender_(); alert('Restore finished.');
+}
+async function safeRestoreSnap_(id, mode){
+  const s = await safeIdb_('snap', 'readonly', st=>st.get(id)); if(!s) return alert('Snapshot not found.');
+  safeApply_(safeParse_(await safeUnGz_(s.blob)), mode, safeFmt_(s.at));
+}
+async function safeRestoreFile_(file){
+  if(!file) return; let d; try{ d = /\.zip$/i.test(file.name) ? safeParse_(await safeUnzipJson_(file)) : safeParse_(await safeUnGz_(file)); }catch(e){ d = null; }
+  if(d && d.app === 'allinone-bahi'){ return bkRestoreFile(file); }   // old-style backup keeps working
+  const mode = confirm('Press OK to ADD only missing records (safe).\nPress Cancel to choose full replace.') ? 'merge' : (confirm('Replace ALL accounting data with this file?') ? 'replace' : '');
+  if(mode) safeApply_(d, mode, file.name);
+}
+/* ---- recycle bin ---- */
+function safeTrashGet_(){ return safeParse_(safeLs_('ssa_trash') || '[]') || []; }
+function safeTrash_(type, rec){ try{ const a = safeTrashGet_(); a.unshift({ type, at:new Date().toISOString(), by:(currentStaff && currentStaff.name) || '', rec }); safeLs_('ssa_trash', JSON.stringify(a.slice(0, 200))); }catch(e){} }
+(function(){
+  const wrap = (name, type, find)=>{ const o = window[name]; if(typeof o !== 'function') return; window[name] = function(){ const args = arguments, rec = find.apply(null, args); const r = o.apply(this, args); if(rec && rec.rec && !rec.still()) safeTrash_(type, rec.rec); return r; }; };
+  wrap('acctDeleteInv_', 'invoice', id=>{ const r = acctInvoices.find(x=>x.id === id); return r && { rec:r, still:()=>acctInvoices.some(x=>x.id === id) }; });
+  wrap('vchDelete_', 'voucher', id=>{ const r = acctVouchers.find(x=>x.id === id); return r && { rec:r, still:()=>acctVouchers.some(x=>x.id === id) }; });
+  wrap('lgDelete_', 'party', (kind, key)=>{ if(kind !== 'party') return null; const r = acctParties.find(x=>x.id === key); return r && { rec:r, still:()=>acctParties.some(x=>x.id === key) }; });
+})();
+function safeTrashOpen_(){
+  const a = safeTrashGet_(), old = document.getElementById('safeTrOv'); if(old) old.remove();
+  const ov = document.createElement('div'); ov.id = 'safeTrOv'; ov.className = 'modal-ov'; ov.style.zIndex = 9600;
+  const nm = x=>x.type === 'party' ? x.rec.name : (x.rec.no || '') + ' ' + (x.rec.partyName || x.rec.party || '');
+  ov.innerHTML = `<div class="modal-sheet" style="max-height:90vh;overflow:auto;"><div class="voice-head"><b>🗑 ${BT_('Recycle bin', 'रीसायकल बिन')}</b><button class="voice-x" onclick="document.getElementById('safeTrOv').remove()">✕</button></div>
+  <div class="subtle">${BT_('Deleted bills, vouchers and ledgers of this device are kept here.', 'डिलीट किए बिल, वाउचर और लेजर यहाँ रखे जाते हैं।')}</div>
+  ${a.length ? a.map((x, i)=>`<div class="cust-card" style="margin-top:6px;display:flex;gap:8px;align-items:center;"><div style="flex:1"><b>${escapeHtml(nm(x))}</b><div class="subtle">${escapeHtml(x.type)} · ${escapeHtml(safeFmt_(x.at))}${x.by ? ' · ' + escapeHtml(x.by) : ''}</div></div><button class="btn-pill" onclick="safeTrashBack_(${i})">↩ ${BT_('Restore', 'वापस लाएँ')}</button></div>`).join('') : '<div class="subtle" style="margin-top:10px;">' + BT_('Bin is empty.', 'बिन खाली है।') + '</div>'}</div>`;
+  document.body.appendChild(ov); ov.addEventListener('click', e=>{ if(e.target === ov) ov.remove(); });
+}
+function safeTrashBack_(i){
+  const a = safeTrashGet_(), x = a[i]; if(!x) return; const r = x.rec;
+  if(x.type === 'invoice'){ if(acctInvoices.some(v=>v.id === r.id)) return alert('Already present.'); acctInvoices.push(r); acctSave_(); }
+  else if(x.type === 'voucher'){ if(acctVouchers.some(v=>v.id === r.id)) return alert('Already present.'); acctVouchers.push(r); vchSave_(); }
+  else if(x.type === 'party'){ if(acctParties.some(v=>v.id === r.id || String(v.name).toLowerCase() === String(r.name).toLowerCase())) return alert('A ledger with this name already exists.'); acctParties.push(r); acctSave_(); }
+  a.splice(i, 1); safeLs_('ssa_trash', JSON.stringify(a)); try{ render(); }catch(e){} safeTrashOpen_();
+}
+/* ---- screen inside Backup & Restore ---- */
+async function safeRender_(){
+  const box = document.getElementById('safeBox'); if(!box) return;
+  const L = await safeList_(), owner = isOwnerUser_(), has = safeHasDir_(), dir = has ? await safeIdb_('meta', 'readonly', st=>st.get('dir')) : null;
+  const last = safeLs_('ssa_lastBackupAt');
+  box.innerHTML = `<div style="border:1px solid #bbdefb;background:#f3f9ff;border-radius:10px;padding:10px;margin:10px 0;">
+    <b>🛡️ ${BT_('Safe data (offline copies)', 'सुरक्षित डेटा (ऑफ़लाइन कॉपी)')}</b>
+    <div class="subtle" style="margin:4px 0 8px;line-height:1.5;">${BT_('1) The app keeps automatic copies inside this phone/computer. 2) For real safety also keep a backup FILE on the device (below). Both work without internet. Clearing browser data or uninstalling deletes the inside copies, so keep the file too.', '1) ऐप इस फोन/कंप्यूटर के अंदर अपने आप कॉपी रखता है। 2) पूरी सुरक्षा के लिए डिवाइस में बैकअप फाइल भी रखें (नीचे)। दोनों बिना इंटरनेट चलते हैं। ब्राउज़र डेटा साफ़ करने या ऐप हटाने पर अंदर की कॉपी मिट जाती है, इसलिए फाइल भी रखें।')}</div>
+    <div class="subtle">${last ? BT_('Last file backup', 'पिछली फाइल बैकअप') + ': <b>' + escapeHtml(safeFmt_(last)) + '</b>' : BT_('No file backup yet.', 'अभी तक फाइल बैकअप नहीं।')}</div>
+    <button class="primary" style="margin-top:8px;" onclick="safeDownloadNow_().then(safeRender_)">⬇️ ${BT_('Full backup now: ZIP with JSON + Tally XML + Excel files', 'पूरी बैकअप फाइल अभी (सारे अकाउंट, स्टॉक, बिल)')}</button>
+    ${has ? `<button class="btn-pill alt" style="margin-top:8px;width:100%;" onclick="safeFolderSetup_()">📁 ${dir ? BT_('Backup folder set - change', 'बैकअप फोल्डर सेट है - बदलें') : BT_('Choose a folder: a file is saved there every day', 'फोल्डर चुनें: हर दिन वहाँ फाइल सेव होगी')}</button>${dir ? `<button class="btn-pill ghost" style="margin-top:6px;width:100%;" onclick="safeFolderWrite_(true).then(r=>{alert(r==='ok'?'Saved in folder.':'Could not write (allow access when asked).');safeRender_();})">${BT_('Save to folder now', 'अभी फोल्डर में सेव करें')}</button>` : ''}` : `<div class="subtle" style="margin-top:6px;">${BT_('On this phone the browser cannot write silently to a folder, so the app asks once a day: tap "Save now" and the file goes to Downloads.', 'इस फोन पर ब्राउज़र चुपचाप फोल्डर में नहीं लिख सकता, इसलिए ऐप दिन में एक बार पूछेगा: "अभी सेव करें" दबाएँ, फाइल Downloads में जाएगी।')}</div>`}
+    <div style="margin-top:10px;"><b>${BT_('Automatic copies inside this device', 'इस डिवाइस के अंदर अपने आप की कॉपी')}</b></div>
+    ${L.length ? L.slice(0, 8).map(s=>`<div class="cust-card" style="margin-top:6px;"><div style="font-size:13px;"><b>${escapeHtml(safeFmt_(s.at))}</b> <span class="subtle">${escapeHtml(s.why)}</span></div><div class="subtle" style="font-size:12px;">${escapeHtml(Object.keys(s.counts || {}).map(k=>k.replace('acct', '') + ' ' + s.counts[k]).join(' · '))} · ${Math.round(s.size / 1024)} KB</div>${owner ? `<div style="display:flex;gap:6px;margin-top:6px;"><button class="btn-pill ghost" onclick="safeRestoreSnap_('${escapeHtml(s.id)}','merge')">${BT_('Add missing', 'जो कमी है जोड़ें')}</button><button class="btn-pill ghost" onclick="safeRestoreSnap_('${escapeHtml(s.id)}','replace')">${BT_('Replace all', 'सब बदलें')}</button></div>` : ''}</div>`).join('') : `<div class="subtle">${BT_('First copy is made automatically soon after you work in the app.', 'पहली कॉपी ऐप में काम करने के थोड़ी देर बाद अपने आप बनेगी।')}</div>`}
+    ${owner ? `<button class="btn-pill ghost" style="margin-top:8px;width:100%;" onclick="document.getElementById('safeFile').click()">📂 ${BT_('Restore from a full backup file', 'पूरी बैकअप फाइल से रिस्टोर')}</button><input type="file" id="safeFile" accept=".json,.zip,.gz,application/json,application/zip" style="display:none" onchange="safeRestoreFile_(this.files[0]);this.value=''">` : ''}
+    <div style="display:flex;gap:6px;margin-top:8px;"><button class="btn-pill ghost" style="flex:1;" onclick="safeTrashOpen_()">🗑 ${BT_('Recycle bin', 'रीसायकल बिन')} (${safeTrashGet_().length})</button><button class="btn-pill ghost" style="flex:1;" onclick="safeTermsOpen_(false)">📜 ${BT_('Terms & disclaimer', 'नियम व डिस्क्लेमर')}</button></div></div>`;
+}
+/* ---- terms & disclaimer ---- */
+const SAFE_TERMS_ = [
+  ['Software "as is"', 'This app is provided "as is" and "as available". We try hard to keep it correct and available, but we do not promise that it will be error-free, uninterrupted, or that no data will ever be lost or changed.'],
+  ['Your data and backups', 'You are responsible for the data you enter and for keeping your own regular backups. The app gives you tools for this (offline backup file, copies inside the device, recycle bin, export to Excel/Tally). Data can be lost because of a damaged or cleared phone/browser, no internet, a mistake, a virus, a hack, or a fault in a service such as Google or Supabase. We are not liable for such loss.'],
+  ['Accuracy, tax and law', 'Reports, GST returns data, e-invoice / e-way bill / RCM files, imports from Tally or other software and voice / photo / PDF reading are tools that can make mistakes. Always check them yourself or with your CA before filing or paying. Nothing here is tax, legal or accounting advice. This app is not connected to the GST portal / IRP and does not file anything for you.'],
+  ['Limit of liability', 'To the extent the law allows, our total liability for any claim is limited to the amount you paid for the app in the 12 months before the claim (nothing, if it is free). We are not liable for indirect or consequential loss such as lost profit, penalty, interest, tax demand or business loss.'],
+  ['Your account', 'Keep your login and staff access safe. You are responsible for what is done through your accounts and for the permissions you give your staff.'],
+  ['Privacy', 'Your data is stored on your device and, to keep it in sync, in the online services the app uses. It is used only to run the app for you. Do not enter personal data of other people unless you are allowed to. You can export or delete your data at any time.'],
+  ['Changes and law', 'These terms may be updated; continued use means you accept the new version. Indian law applies.']
+];
+function safeTermsOpen_(must){
+  const old = document.getElementById('safeTOv'); if(old) old.remove();
+  const ov = document.createElement('div'); ov.id = 'safeTOv'; ov.className = 'modal-ov'; ov.style.zIndex = 9700;
+  ov.innerHTML = `<div class="modal-sheet" style="max-height:92vh;overflow:auto;"><div class="voice-head"><b>📜 ${BT_('Terms & disclaimer', 'नियम व डिस्क्लेमर')}</b>${must ? '' : `<button class="voice-x" onclick="document.getElementById('safeTOv').remove()">✕</button>`}</div>
+  <div class="msg info" style="font-size:13px;line-height:1.5;">${BT_('In short: keep your own backups, check reports with your CA, and the app is provided as-is.', 'सीधी बात: अपना बैकअप खुद रखें, रिपोर्ट अपने CA से जाँचें, और ऐप जैसा है वैसा ही दिया गया है।')}</div>
+  ${SAFE_TERMS_.map((t, i)=>`<div style="margin-top:10px;"><b>${i + 1}. ${escapeHtml(t[0])}</b><div style="font-size:13.5px;line-height:1.55;">${escapeHtml(t[1])}</div></div>`).join('')}
+  <div class="subtle" style="margin-top:10px;">${escapeHtml(SAFE_TERMS_V_)}</div>
+  ${must ? `<button class="primary" style="margin-top:12px;" onclick="safeLs_('ssa_terms_v','${SAFE_TERMS_V_}');safeLs_('ssa_terms_at',new Date().toISOString());document.getElementById('safeTOv').remove()">✅ ${BT_('I have read and agree', 'मैंने पढ़ लिया और सहमत हूँ')}</button>` : `<button class="btn-pill ghost" style="margin-top:12px;width:100%;" onclick="document.getElementById('safeTOv').remove()">${BT_('Close', 'बंद करें')}</button>`}</div>`;
+  document.body.appendChild(ov);
+}
+/* ---- boot ---- */
+(function(){
+  const _ob = window.openBackup; if(typeof _ob === 'function') window.openBackup = function(){ _ob.apply(this, arguments); safeRender_(); };
+  const _oh = window.openHelp; if(typeof _oh === 'function') window.openHelp = function(){ _oh.apply(this, arguments); const m = document.querySelector('#helpOv .modal-sheet'); if(m) m.insertAdjacentHTML('beforeend', `<button class="btn-pill ghost" style="width:100%;margin-top:8px;" onclick="safeTermsOpen_(false)">📜 Terms & disclaimer</button>`); };
+  const tick = async ()=>{
+    try{
+      if(!safeOk_()) return;
+      if(typeof isOwnerUser_ === 'function' && isOwnerUser_() && safeLs_('ssa_terms_v') !== SAFE_TERMS_V_ && !document.getElementById('safeTOv') && !document.getElementById('loginBox')) safeTermsOpen_(true);
+      await safeSnap_('auto');
+      if(safeHasDir_()){ const sg = safeSig_(); if((sg !== safeLs_('ssa_safeFileSig') && Date.now() - (+safeLs_('ssa_safeFileAt') || 0) > 15 * 60000) || safeLs_('ssa_safeFileDay') !== safeDay_()){ const r = await safeFolderWrite_(false); if(r === 'ok'){ safeLs_('ssa_safeFileSig', sg); safeLs_('ssa_safeFileAt', String(Date.now())); } } }
+      safeBar_();
+    }catch(e){ console.error('safe tick', e); }
+  };
+  setTimeout(tick, 15000); setInterval(tick, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'hidden') safeSnap_('auto').catch(()=>{}); });
+})();
+
+</script>
+<script>
+/* ==== SYNC GUARD: merge by record id (nobody's offline work overwrites another's), deletions as tombstones, auto-recover from cloud ==== */
+const SYNC_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'stockItems', 'stockGroups'];
+const SYNC_OBJ_ = ['acctLedgers', 'acctOpening', 'acctNumbering'];
+const syncState_ = {}, syncForce_ = {}, syncApi0_ = window.apiJson_;   // syncApi0_ = the original cloud call
+const syncIdOf_ = x=>x && typeof x === 'object' ? (x.id != null ? String(x.id) : (x.name != null ? 'n:' + x.name : null)) : null;
+const syncH_ = s=>{ let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h; };
+const syncSetLive_ = (k, v)=>{ ({ acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; } })[k](v); };
+function syncTombLocal_(){ try{ return JSON.parse(localStorage.getItem('ssa_syncTomb') || '{}') || {}; }catch(e){ return {}; } }
+function syncTombSave_(t){ const cut = Date.now() - 120 * 86400000; Object.keys(t).forEach(k=>Object.keys(t[k] || {}).forEach(id=>{ if(t[k][id] < cut) delete t[k][id]; })); try{ localStorage.setItem('ssa_syncTomb', JSON.stringify(t)); }catch(e){} }
+function syncTombUnion_(a, b){ const o = {}; [a, b].forEach(t=>Object.keys(t || {}).forEach(k=>{ o[k] = o[k] || {}; Object.keys(t[k] || {}).forEach(id=>{ o[k][id] = Math.max(o[k][id] || 0, t[k][id] || 0); }); })); return o; }
+/* every save: stamp changed records with _u (time) and remember which ids were deleted */
+function syncStamp_(key, value){
+  let arr; try{ arr = JSON.parse(value); }catch(e){ return value; } if(!Array.isArray(arr)) return value;
+  const rawNow = lsGetBig_('ssa_' + key); let st = syncState_[key];
+  if(!st || st.raw !== rawNow){ st = { raw:rawNow, h:new Map(), u:new Map() }; if(rawNow){ try{ JSON.parse(rawNow).forEach(r=>{ const id = syncIdOf_(r); if(id == null) return; const u = r._u; delete r._u; st.h.set(id, syncH_(JSON.stringify(r))); st.u.set(id, u || 0); }); }catch(e){} } }
+  const now = Date.now(), nh = new Map(), nu = new Map(), seen = new Set();
+  arr.forEach(r=>{ const id = syncIdOf_(r); if(id == null) return; seen.add(id); const u = r._u; delete r._u; const h = syncH_(JSON.stringify(r)); const stamp = (st.h.get(id) === h && st.u.has(id)) ? (st.u.get(id) || u || 0) : now; if(stamp) r._u = stamp; nh.set(id, h); nu.set(id, stamp); });
+  const dead = []; st.h.forEach((h, id)=>{ if(!seen.has(id)) dead.push(id); });
+  if(dead.length){ const t = syncTombLocal_(); t[key] = t[key] || {}; dead.forEach(id=>{ t[key][id] = now; }); syncTombSave_(t); }
+  const out = JSON.stringify(arr); syncState_[key] = { raw:out, h:nh, u:nu }; return out;
+}
+function syncMerge_(local, cloud, tomb){
+  const dead = (id, rec)=>tomb && tomb[id] && (Number(rec && rec._u) || 0) <= tomb[id];
+  const map = new Map(), order = [], loose = [];
+  (local || []).forEach(r=>{ const id = syncIdOf_(r); if(id == null){ loose.push(r); return; } if(dead(id, r)) return; map.set(id, r); order.push(id); });
+  (cloud || []).forEach(r=>{ const id = syncIdOf_(r); if(id == null || dead(id, r)) return; const l = map.get(id); if(!l){ map.set(id, r); order.push(id); } else if((Number(r._u) || 0) > (Number(l._u) || 0)) map.set(id, r); });
+  return order.map(id=>map.get(id)).concat(loose);
+}
+function syncRefresh_(){ try{ if(typeof rerenderAfterData_ === 'function') rerenderAfterData_(); else render(); }catch(e){} }
+async function syncMergePush_(orig, obj){
+  const key = obj.key;
+  try{
+    const tl = syncTombLocal_(), tc = await orig({ action:'get', key:'syncTomb' });
+    let cloudT = {}; try{ if(tc && tc.ok && tc.value) cloudT = JSON.parse(tc.value) || {}; }catch(e){}
+    const tu = syncTombUnion_(tl, cloudT); syncTombSave_(tu);
+    if(tc && tc.ok && JSON.stringify(tu) !== JSON.stringify(cloudT)) await orig({ key:'syncTomb', value:JSON.stringify(tu) });
+    if(syncForce_[key]){ delete syncForce_[key]; return orig(obj); }
+    const localRaw = lsGetBig_('ssa_' + key), g = await orig({ action:'get', key });
+    if(!g || !g.ok) return g || null;                       // cannot reach the cloud copy: stay "pending", never overwrite blindly
+    let cloud = []; try{ if(g.value) cloud = JSON.parse(g.value) || []; }catch(e){ return { ok:false, code:'merge', error:'cloud copy unreadable' }; }
+    let local = []; try{ local = JSON.parse(obj.value) || []; }catch(e){ return orig(obj); }
+    if(!Array.isArray(cloud)) return orig(obj);
+    const merged = syncMerge_(local, cloud, tu[key] || {}), mraw = JSON.stringify(merged);
+    if(lsGetBig_('ssa_' + key) !== localRaw) return { ok:false, code:'busy', error:'changed meanwhile' };   // user edited during the network call: try again next round
+    if(mraw !== obj.value){ lsSetBig_('ssa_' + key, mraw); syncSetLive_(key, merged); syncState_[key] = null; syncRefresh_(); }
+    return orig({ key, value:mraw });
+  }catch(e){ console.error('sync merge', e); return null; }
+}
+(function(){
+  const _set = window.storageSet; window.storageSet = function(key, value){ if(SYNC_KEYS_.includes(key) && typeof value === 'string'){ try{ value = syncStamp_(key, value); }catch(e){ console.error(e); } } return _set.call(this, key, value); };
+  const _api = window.apiJson_; window.apiJson_ = function(obj){ if(obj && SYNC_KEYS_.includes(obj.key) && obj.value !== undefined && !obj.action) return syncMergePush_(_api, obj); return _api.apply(this, arguments); };
+  // safe.js "Replace all" must really replace
+  const _sa = window.safeSet_; if(typeof _sa === 'function') window.safeSet_ = function(k, v){ if(SYNC_KEYS_.includes(k)) syncForce_[k] = true; return _sa.apply(this, arguments); };
+})();
+/* ---- owner's copy lost or emptied: bring it back from the cloud as soon as the app is online ---- */
+let syncRecBusy_ = false;
+async function syncRecover_(){
+  if(syncRecBusy_ || !navigator.onLine || !currentStaff || !authToken_()) return; syncRecBusy_ = true;
+  try{
+    const back = [];
+    for(const k of SYNC_KEYS_.concat(SYNC_OBJ_)){
+      if(typeof isKeyBusy_ === 'function' && isKeyBusy_(k)) continue;
+      const raw = lsGetBig_('ssa_' + k), isArr = SYNC_KEYS_.includes(k);
+      let n = 0; try{ const v = raw ? JSON.parse(raw) : null; n = v ? (isArr ? v.length : Object.keys(v).length) : 0; }catch(e){}
+      if(n > 0) continue;
+      const g = await syncApi0_({ action:'get', key:k }); if(!g || !g.ok || !g.value) continue;
+      let cv; try{ cv = JSON.parse(g.value); }catch(e){ continue; }
+      const cn = isArr ? (Array.isArray(cv) ? cv.length : 0) : (cv ? Object.keys(cv).length : 0); if(!cn) continue;
+      lsSetBig_('ssa_' + k, g.value); syncSetLive_(k, cv); syncState_[k] = null; back.push(k + ' ' + cn);
+    }
+    if(back.length){ syncRefresh_(); try{ showInAppToast_('☁️ ' + (currentLang === 'hi' ? 'आपका डेटा ऑनलाइन कॉपी से वापस आ गया: ' : 'Your data was restored from the online copy: ') + back.join(', ')); }catch(e){ alert('Restored from online copy: ' + back.join(', ')); } }
+  }catch(e){ console.error('recover', e); }
+  syncRecBusy_ = false;
+}
+setTimeout(syncRecover_, 6000); setInterval(syncRecover_, 120000); window.addEventListener('online', ()=>setTimeout(syncRecover_, 1500));
 
 </script>
 </body>
