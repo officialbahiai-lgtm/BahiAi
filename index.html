@@ -2843,6 +2843,7 @@ function renderLogin(main){
             ? `<div class="login-divider">${t('then_word')}</div><div id="googleSignInBtn"></div>`
             : `<button class="primary" onclick="loginStaffManual()">${t('continue_btn')}</button>`}
       </div>
+      <div style="text-align:center;margin-top:12px;font-size:12.5px;color:#5b6472;">${BT_('By signing in you agree to our','साइन इन करके आप सहमत होते हैं')} <a href="terms.html" target="_blank" rel="noopener">Terms</a> &amp; <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div>
       <div style="text-align:center;margin-top:14px;"><a href="#" onclick="openHelp();return false;" style="font-weight:600;">🆘 ${BT_('Help','मदद')}</a></div>
     </div>
   `;
@@ -14654,13 +14655,20 @@ function syncMerge_(local, cloud, tomb){
   return order.map(id=>map.get(id)).concat(loose);
 }
 function syncRefresh_(){ try{ if(typeof rerenderAfterData_ === 'function') rerenderAfterData_(); else render(); }catch(e){} }
+let syncTombCache_ = null;
 async function syncMergePush_(orig, obj){
   const key = obj.key;
   try{
-    const tl = syncTombLocal_(), tc = await orig({ action:'get', key:'syncTomb' });
-    let cloudT = {}; try{ if(tc && tc.ok && tc.value) cloudT = JSON.parse(tc.value) || {}; }catch(e){}
+    const tl = syncTombLocal_();
+    let tc, cloudT = {};
+    if(syncTombCache_ && Date.now() - syncTombCache_.at < 60000 && JSON.stringify(syncTombUnion_(tl, syncTombCache_.t)) === JSON.stringify(syncTombCache_.t)){ cloudT = syncTombCache_.t; tc = null; }   // nothing new to tell the cloud: reuse the 60 s old copy (saves 1 request per save)
+    else{
+      tc = await orig({ action:'get', key:'syncTomb' });
+      try{ if(tc && tc.ok && tc.value) cloudT = JSON.parse(tc.value) || {}; }catch(e){}
+    }
     const tu = syncTombUnion_(tl, cloudT); syncTombSave_(tu);
     if(tc && tc.ok && JSON.stringify(tu) !== JSON.stringify(cloudT)) await orig({ key:'syncTomb', value:JSON.stringify(tu) });
+    if(tc === null || (tc && tc.ok)) syncTombCache_ = { t:tu, at:(tc === null && syncTombCache_ ? syncTombCache_.at : Date.now()) };
     if(syncForce_[key]){ delete syncForce_[key]; return orig(obj); }
     const localRaw = lsGetBig_('ssa_' + key), g = await orig({ action:'get', key });
     if(!g || !g.ok) return g || null;                       // cannot reach the cloud copy: stay "pending", never overwrite blindly
@@ -14700,6 +14708,100 @@ async function syncRecover_(){
   syncRecBusy_ = false;
 }
 setTimeout(syncRecover_, 6000); setInterval(syncRecover_, 120000); window.addEventListener('online', ()=>setTimeout(syncRecover_, 1500));
+
+/* ---- many devices at once: (1) pulling never throws away records only this device has, (2) polling slows down when idle / on errors ---- */
+(function(){
+  const _get = window.storageGet;
+  window.storageGet = async function(key){
+    const localRaw = SYNC_KEYS_.includes(key) ? lsGetBig_('ssa_' + key) : null;
+    const busy0 = localRaw !== null && typeof isKeyBusy_ === 'function' && isKeyBusy_(key);
+    const raw = await _get.apply(this, arguments);
+    if(localRaw === null || busy0 || !raw || raw === localRaw || typeof raw !== 'string') return raw;
+    try{
+      const loc = JSON.parse(localRaw), cl = JSON.parse(raw);
+      if(!Array.isArray(loc) || !Array.isArray(cl) || !loc.length) return raw;
+      if(typeof isKeyBusy_ === 'function' && isKeyBusy_(key)) return raw;
+      const t = syncTombLocal_(), merged = syncMerge_(loc, cl, t[key] || {}), mraw = JSON.stringify(merged);
+      if(mraw === raw) return raw;                                  // cloud already has everything
+      lsSetBig_('ssa_' + key, mraw);                                // keep this device's extra records ...
+      if(typeof markKeyDirty_ === 'function') markKeyDirty_(key);   // ... and upload them again
+      return mraw;
+    }catch(e){ return raw; }
+  };
+  // adaptive polling
+  let lastIn = Date.now(), lastRun = 0, fails = 0, wake = true;
+  ['pointerdown','keydown','touchstart','scroll'].forEach(ev=>window.addEventListener(ev, ()=>{ lastIn = Date.now(); }, { passive:true, capture:true }));
+  ['focus','online','pageshow','visibilitychange'].forEach(ev=>(ev === 'visibilitychange' ? document : window).addEventListener(ev, ()=>{ wake = true; lastIn = Date.now(); }, true));
+  const base = ()=>{ const idle = Date.now() - lastIn; return idle > 600000 ? 180000 : idle > 120000 ? 60000 : 20000; };
+  window.syncPollGap_ = ()=>Math.min(300000, base() * Math.pow(2, Math.min(fails, 4)));
+  const _api = window.apiJson_;
+  window.apiJson_ = async function(obj){
+    const r = await _api.apply(this, arguments);
+    if(obj && obj.action === 'get'){ if(r && r.ok) fails = 0; else fails = Math.min(fails + 1, 6); }
+    return r;
+  };
+  const _sr = window.silentRefresh_;
+  if(typeof _sr === 'function') window.silentRefresh_ = async function(){
+    const now = Date.now();
+    if(!wake && now - lastRun < window.syncPollGap_() * (0.9 + Math.random() * 0.3)) return;   // not yet (jitter keeps 1000 phones from hitting together)
+    wake = false; lastRun = now;
+    return _sr.apply(this, arguments);
+  };
+})();
+
+</script>
+<script>
+/* ==== LEGAL CONSENT (Terms + Privacy shown before use; agree to continue) ==== */
+const CONSENT_V_ = 'C2-2026-12-28';
+const CONSENT_DOC_ = {"date": "27 December 2026", "email": "officialbahiai@gmail.com", "terms": [["Using the app", "BahiAi (\"the app\") is a business app for order booking, dispatch tracking, accounting, GST working and stock. It is meant for businesses and their staff who are 18 years or older. By opening the app, signing in with Google, or tapping \"I agree\", you accept these Terms and the Privacy Policy. If you do not agree, please do not use the app."], ["Your account and your staff", "You sign in with your Google account. You are responsible for everything done through your account and for the staff you invite or approve, and for the permissions you give them. Keep your phone, computer, Google account and app access safe. Tell us at once if you think someone else has got access."], ["Your data belongs to you, and so does its safe-keeping", "The business data you enter (orders, customers, invoices, vouchers, stock and so on) belongs to you. You are responsible for its accuracy and for keeping your own regular backups of important records. The app gives you tools for this (backup files, copies inside the device, recycle bin, export to Excel and Tally), but you must use them. Data can be lost, changed or become unavailable because of a lost, damaged or reset phone or computer, clearing the browser or removing the app, no internet, a mistake by you or your staff, a virus, a hack, a fault in a service we use (such as Google or Supabase), or a fault in the app. To the fullest extent the law allows, we are not liable for any such loss."], ["Accounting, GST, e-invoice, RCM and Tally", "Reports, GST workings, GSTR-1 / GSTR-3B data, RCM handling, e-invoice / e-way bill JSON and files, and imports or exports with Tally and other software are aids to your own bookkeeping. They can contain mistakes, and tax rules and portal formats change. The app is not connected to the GST portal or the e-invoice portal (IRP) and does not file returns, generate IRN or pay tax for you. Always check every figure and file yourself or with your Chartered Accountant before filing, uploading or paying. Nothing in the app is tax, legal, audit or accounting advice. Any penalty, interest, tax demand, lost input tax credit or other consequence of using these outputs is your responsibility."], ["Voice, photo, PDF and Excel reading", "Features that read speech, photos, PDFs or Excel files (voice bills and orders, purchase bill import, order form reading) work from rules and can mis-read names, numbers, dates, rates or tax. Check every entry on screen before you save."], ["Google Drive and catalogue photos", "If the business owner connects a Google Drive, catalogue photos are stored in that Drive, in the owner's own Google account, and the app shows them from there. You are responsible for your Google account and Drive (including storage space, sharing settings and access), and for having the right to use every photo you add. If you delete a photo or the app's files in Drive yourself, the photo may stop showing in the app. We are not liable for any loss, deletion, outage or limit of your Google Drive."], ["Acceptable use", "Do not misuse the app, try to access another business's data, break or overload it, copy or resell it, or use it for anything unlawful. Do not enter data of other people unless you are allowed to. We may suspend access if these terms are broken."], ["Licence, plans and availability", "Each business receives a licence ID. Access may depend on an active licence or plan and may be paused if it ends. We work to keep the app running but we do not promise uninterrupted or error-free service, and we may change, pause or stop features, with notice where practical, for maintenance, safety, legal or business reasons."], ["The app is provided \"as is\"", "To the fullest extent the law allows, the app is provided \"as is\" and \"as available\", without any promise or warranty of any kind, whether express or implied, including fitness for a particular purpose, accuracy, completeness, security or that data will never be lost."], ["Limit of liability", "To the fullest extent the law allows, we (and anyone who works with us) are not liable for indirect, incidental, special or consequential loss, or for loss of profit, business, goodwill, data, or for any tax, penalty, interest or demand. Our total liability for any claim arising from the app is limited to the amount you paid us for the app in the 12 months before the claim (and is nil if you use it free of charge). Nothing in these terms limits liability that cannot be limited by law."], ["Your responsibility to us", "You agree to cover us against claims, losses and costs that arise from the data you enter, from your use of the app against these terms or the law, or from what your staff do in your business account."], ["Security", "We use reasonable safeguards, but no system is completely secure and we cannot promise that the app will never be hacked, interrupted or lose data. Security of your own devices, passwords and Google account is your responsibility."], ["Other companies' services", "The app works with services we do not control, such as Google sign-in, Supabase hosting, and your browser or phone (including its speech service). We are not responsible for their outages, changes, errors or terms."], ["Ending use and your data", "You may stop using the app at any time. Before you stop, export or back up your data. You may ask us to delete your account and data by writing to the email below. We may keep what the law requires us to keep."], ["Changes to these terms", "We may update these terms. The updated version is shown in the app and on this page with a new date. Continued use after that means you accept it."], ["Law and disputes", "Indian law applies. Please write to us first so we can try to solve any problem in good faith. If it is not solved, the courts in India will have jurisdiction."], ["Contact", "officialbahiai@gmail.com"]], "privacy": [["What BahiAi is", "BahiAi is a business app for order booking, dispatch tracking, accounting, GST working and stock, used by businesses and their staff."], ["The short version", "Your Gmail address and name are taken only to let you sign in, to give you access to your business account and to let the business owner approve or manage staff. We do not use them for advertising or marketing, we do not sell or rent them, and we do not read your Google emails or contacts."], ["What we collect", "When you sign in with Google we receive your name and email address (and nothing else from your Google account). We also store the business data you enter in the app: orders, customers and parties, invoices, vouchers, stock items, catalogue designs and photos (the photos in your Google Drive if you connect one), staff approvals, settings and an activity log. If you allow notifications, a device notification token is stored so alerts can reach your device. If you write to us for help, we keep your message and contact details."], ["Why we use it", "To identify you and let you sign in; to run the app for your business; to let the owner approve and manage staff; to sync your data between your devices and your staff's devices; to give support; to keep the app safe; and to meet legal duties. We do not use your data for any other purpose."], ["Your consent", "By tapping \"I agree\", signing in and using the app you consent to this use of your data, as the Digital Personal Data Protection Act, 2023 and other Indian law require. You can withdraw consent at any time by asking us to delete your account (see Your choices); the app may then stop working for you."], ["Where your data is kept", "Your data is saved first on your own phone or computer (in the browser's storage) so the app works without internet. When internet is available it is copied to our hosting provider, Supabase. Backup files you make are saved by you on your device and are your responsibility. Our provider's servers may be outside your state or country."], ["Google Drive (catalogue photos)", "Catalogue photos can be stored in a Google Drive that the business owner chooses to connect. When connecting, Google asks the owner for permission. We ask only for the limited permission that lets the app create, read and delete the files that the app itself creates in that Drive; the app cannot see or open your other Drive files. The photos stay in the owner's own Drive and are shown in the app from there. To let the app upload, show and delete these photos, a secure access token for this connection is kept on our server (with our hosting provider). Photos are visible to the people of your business who can open the catalogue in the app, and according to the sharing settings of your Drive. When you delete a catalogue photo in the app, the app deletes that file from the Drive as well. You can stop the connection at any time from your Google Account (Security > Third-party access, myaccount.google.com/permissions); after that new photos cannot be saved to Drive. Our use and transfer of information received from Google APIs follows the Google API Services User Data Policy, including its Limited Use requirements. We do not use your Drive files for advertising, we do not sell them, and we do not let people read them except as needed to run the app, to give you support you ask for, to keep the app safe, or as the law requires."], ["Who can see it", "Your business data is visible only to the approved members of your own business (owner and staff, according to the permissions the owner gives) and to the app administrators for support and safety. We do not sell your data. We share it with service providers only as needed to run the app (such as Supabase, Google sign-in and Google Drive), and with authorities only if the law requires it."], ["Customers and parties you enter", "When you enter names, phone numbers, GST numbers or addresses of your own customers and suppliers, you decide why and how that data is used, and you must have the right to use it. We only store and process it to give you the app."], ["Microphone, camera, photos and files", "Voice features use your phone or browser's speech service, which may be run by its maker (for example Google or Apple) under its own policy. Photos, PDFs and Excel files you choose for import or catalogue are read on your device, and are stored only if you save them in the app. The app asks permission before using the microphone, camera or files."], ["Local storage", "The app keeps data and settings in your browser's storage on your device so that it works offline. This is for running the app, not for tracking you or for advertising."], ["How long we keep it", "We keep your data while your account is active and for as long as needed to give you the service, and as the law requires. Deleted items may stay for a short time in backups and in the recycle bin on your device."], ["Your choices and rights", "You can ask us to show, correct, export or delete the personal data we hold about you, to delete your account and data, or to withdraw your consent, at any time by writing to the email below. We will reply within a reasonable time. You can also export your data yourself from the app (Backup & Restore, Excel and Tally export)."], ["Security", "We protect the app with secure sign-in, access limited to each business, and encrypted connections. No system is completely safe, so we cannot promise absolute security. Keep your devices, passwords and Google account safe. If a breach that affects your personal data happens, we will tell you and the authorities as the law requires."], ["Children", "The app is for businesses and is not meant for anyone under 18. We do not knowingly collect data of children."], ["Changes", "We may update this policy. The new date will be shown at the top and in the app. Continued use means you accept the update."], ["Contact and grievance", "officialbahiai@gmail.com - write to this address for any question, request or complaint about your data."]]};
+const consentLs_ = (k, v)=>{ try{ if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){} return null; };
+function consentOk_(){ return consentLs_('ssa_consent_v') === CONSENT_V_; }
+function consentSecHtml_(arr){ return arr.map((s, i)=>`<div style="margin-top:10px;"><b>${i + 1}. ${escapeHtml(s[0])}</b><div style="font-size:13.5px;line-height:1.55;">${escapeHtml(s[1])}</div></div>`).join(''); }
+function consentOpen_(must){
+  const old = document.getElementById('consentOv'); if(old) old.remove();
+  const ov = document.createElement('div'); ov.id = 'consentOv';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:99990;background:#eef3fa;overflow:auto;display:flex;justify-content:center;font-family:system-ui,Arial,sans-serif;color:#1B2430;';
+  const nm = (typeof COMPANY_NAME !== 'undefined' && COMPANY_NAME) ? COMPANY_NAME : 'BahiAi';
+  ov.innerHTML = `<div style="max-width:560px;width:100%;padding:52px 16px 28px;">
+    <h2 style="margin:6px 0 4px;">📜 ${BT_('Terms & Privacy', 'नियम और प्राइवेसी')}</h2>
+    <div class="subtle" style="margin-bottom:8px;">${escapeHtml(nm)} · ${escapeHtml(CONSENT_DOC_.date)}</div>
+    <div style="background:#fff;border:1px solid #c9d8ee;border-radius:12px;padding:12px;font-size:14px;line-height:1.6;">
+      <b>${BT_('In short', 'संक्षेप में')}</b>
+      <ul style="margin:6px 0 0 18px;padding:0;">
+        <li>${BT_('Your Gmail ID and name are used only to sign you in and manage staff access. Not sold, not used for ads.', 'आपकी Gmail ID और नाम सिर्फ लॉगिन और स्टाफ एक्सेस के लिए लिए जाते हैं। बेचे नहीं जाते, विज्ञापन में इस्तेमाल नहीं होते।')}</li>
+        <li>${BT_('Your business data is yours. Keep your own backups (the app has tools for it).', 'आपका बिज़नेस डेटा आपका है। अपना बैकअप खुद रखें (ऐप में इसके टूल हैं)।')}</li>
+        <li>${BT_('GST / e-invoice / Tally outputs are aids. Check with your CA before filing. The app does not file anything for you.', 'GST / e-invoice / Tally आउटपुट सिर्फ सहायता हैं। फाइल करने से पहले अपने CA से जाँचें। ऐप आपके लिए कुछ फाइल नहीं करता।')}</li>
+        <li>${BT_('The app is provided as-is; our liability is limited as written in the Terms.', 'ऐप "जैसा है" दिया गया है; हमारी ज़िम्मेदारी Terms में लिखी सीमा तक है।')}</li>
+      </ul></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
+      <a class="btn-pill alt" style="text-decoration:none;" href="terms.html" target="_blank" rel="noopener">📄 ${BT_('Terms of Service', 'सेवा की शर्तें')}</a>
+      <a class="btn-pill alt" style="text-decoration:none;" href="privacy.html" target="_blank" rel="noopener">🔒 ${BT_('Privacy Policy', 'प्राइवेसी पॉलिसी')}</a></div>
+    <details style="background:#fff;border:1px solid #c9d8ee;border-radius:12px;padding:10px;margin-bottom:8px;"><summary style="font-weight:700;cursor:pointer;">${BT_('Read Terms of Service here (works offline)', 'यहीं पढ़ें: सेवा की शर्तें (बिना इंटरनेट)')}</summary>${consentSecHtml_(CONSENT_DOC_.terms)}</details>
+    <details style="background:#fff;border:1px solid #c9d8ee;border-radius:12px;padding:10px;"><summary style="font-weight:700;cursor:pointer;">${BT_('Read Privacy Policy here (works offline)', 'यहीं पढ़ें: प्राइवेसी पॉलिसी (बिना इंटरनेट)')}</summary>${consentSecHtml_(CONSENT_DOC_.privacy)}</details>
+    ${must ? `<label style="display:flex;gap:10px;align-items:flex-start;margin:14px 0 8px;font-size:14px;line-height:1.5;"><input type="checkbox" id="consentChk" style="margin-top:3px;width:20px;height:20px;" onchange="document.getElementById('consentGo').disabled=!this.checked"> <span>${BT_('I have read and I agree to the Terms of Service and the Privacy Policy.', 'मैंने Terms of Service और Privacy Policy पढ़ ली है और मैं सहमत हूँ।')}</span></label>
+      <button class="primary" id="consentGo" disabled style="opacity:1;" onclick="consentAccept_()">✅ ${BT_('Agree and continue', 'सहमत हूँ, आगे बढ़ें')}</button>
+      <button class="btn-pill ghost" style="width:100%;margin-top:8px;" onclick="consentDecline_()">${BT_('I do not agree', 'मैं सहमत नहीं हूँ')}</button>
+      <div id="consentMsg" style="margin-top:8px;"></div>` : `<button class="btn-pill ghost" style="width:100%;margin-top:12px;" onclick="document.getElementById('consentOv').remove()">${BT_('Close', 'बंद करें')}</button>`}
+  </div>`;
+  document.body.appendChild(ov);
+}
+function consentDecline_(){ const m = document.getElementById('consentMsg'); if(m) m.innerHTML = `<div class="msg err">${BT_('You need to agree to use the app. You can close this page or agree above.', 'ऐप इस्तेमाल करने के लिए सहमति ज़रूरी है। आप यह पेज बंद कर सकते हैं या ऊपर सहमत हो सकते हैं।')}</div>`; }
+function consentAccept_(){
+  if(!(document.getElementById('consentChk') || {}).checked) return;
+  consentLs_('ssa_consent_v', CONSENT_V_); consentLs_('ssa_consent_at', new Date().toISOString());
+  try{ if(typeof SAFE_TERMS_V_ !== 'undefined') consentLs_('ssa_terms_v', SAFE_TERMS_V_); }catch(e){}
+  const ov = document.getElementById('consentOv');
+  if(typeof deferredInstallPrompt_ !== 'undefined' && deferredInstallPrompt_ && ov){
+    ov.firstElementChild.innerHTML = `<h2 style="margin:20px 0 8px;">✅ ${BT_('Thank you', 'धन्यवाद')}</h2><div class="subtle" style="margin-bottom:12px;">${BT_('You can now install the app on this device.', 'अब आप इस डिवाइस में ऐप इंस्टॉल कर सकते हैं।')}</div>
+      <button class="primary" onclick="(async()=>{try{deferredInstallPrompt_.prompt();await deferredInstallPrompt_.userChoice;}catch(e){}deferredInstallPrompt_=null;document.getElementById('consentOv').remove();})()">📲 ${BT_('Install app', 'ऐप इंस्टॉल करें')}</button>
+      <button class="btn-pill ghost" style="width:100%;margin-top:8px;" onclick="document.getElementById('consentOv').remove()">${BT_('Continue in browser', 'ब्राउज़र में आगे बढ़ें')}</button>`;
+  } else if(ov) ov.remove();
+}
+(function(){
+  window.safeTermsOpen_ = function(){ consentOpen_(false); };   // the Backup/Help "Terms" buttons now show the full text
+  const go = ()=>{ if(!consentOk_()) consentOpen_(true); };
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
 
 </script>
 </body>
