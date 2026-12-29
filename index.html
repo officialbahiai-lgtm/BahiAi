@@ -1674,14 +1674,39 @@ async function sbResolve_(typedName){
     if(j.error){ if(msg) msg.innerHTML = `<div class="msg err">${escapeHtml(j.error.message)}</div>`; if(!rows.length){ await sb.auth.signOut(); return; } }
     else { const r2 = await sb.rpc('my_memberships'); rows = r2.data || rows; }
   } else if(pj){ try{ localStorage.removeItem('ssa_join'); }catch(e){} }
+  {   // role picked on the login screen: staff / customer enter a License ID there, so join automatically
+    const pr = loginRole_(), pl = String(lsGet_('ssa_lastLic') || '').trim().toUpperCase();
+    if((pr === 'staff' || pr === 'customer') && /^BAHI-/.test(pl) && !isOwnerEmail_(email) && !rows.some(r=>String(r.license_id).toUpperCase() === pl) && !rows.some(r=>r.role === 'owner')){
+      const j = await sb.rpc(pr === 'customer' ? 'join_as_customer' : 'request_join', { p_license:pl });
+      if(j.error){ if(msg) msg.innerHTML = `<div class="msg err">${escapeHtml(j.error.message)}</div>`; if(!rows.length){ await sb.auth.signOut(); return; } }
+      else { const r2 = await sb.rpc('my_memberships'); rows = r2.data || rows; }
+    }
+  }
+  if(loginRole_() === 'owner' && !isOwnerEmail_(email) && !rows.some(r=>r.role === 'owner') && rows.some(r=>r.role !== 'owner')){
+    const was = rows.some(r=>r.role === 'customer') ? 'customer' : 'staff';
+    const yes = await roleConfirm_(`<b>You are already joined as a ${was}.</b><br><br>If you login as an owner then your ${was} access will be deleted and removed from previous login.`, 'Yes, continue as owner');
+    if(!yes){ try{ await sb.auth.signOut(); }catch(e){} loginRoleNow_ = ''; render(); return; }
+    const lv = await sb.rpc('leave_memberships');
+    if(lv.error){ if(msg) msg.innerHTML = `<div class="msg err">${escapeHtml(lv.error.message)}</div>`; try{ await sb.auth.signOut(); }catch(e){} return; }
+    rows = [];
+  }
   if(!swPick_ && !isOwnerEmail_(email) && await sbStaffMode_()){ swSetup_ = { email, name }; firmSetup_ = null; loginWaitingEmail = null; render(); return; }   // staff mode: ask for the License ID every time
   if(swPick_){
     rows = rows.filter(r=>String(r.license_id).toUpperCase() === swPick_ && r.role !== 'owner');
     if(!rows.length){ swPick_ = ''; swSetup_ = { email, name, msg:'No business found for this License ID.' }; render(); return; }
   }
   const today_ = todayStr_();
-  const ok = rows.find(r=>r.status === 'approved' && r.firm_status === 'active' && (!r.valid_until || r.valid_until >= today_));
+  const ok = rows.find(r=>(r.status === 'approved' || (r.status === 'backup' && r.role === 'owner')) && r.firm_status === 'active' && (!r.valid_until || r.valid_until >= today_));
   if(ok){
+    if(ok.role === 'owner'){   // only ONE owner identity (main or backup Gmail) may be active at a time
+      let L = await ownerLock_(ok.firm_id, false);
+      if(L && L.ok === false && L.by){
+        const yes = await roleConfirm_(`<b>Do you surrender?</b><br><br>This business is already logged in as owner on <b>${escapeHtml(L.device || 'another device')}</b> (${escapeHtml(L.by)}).<br>If you continue, that device will be logged out and this device will be used.`, 'Yes, login here');
+        if(yes) L = await ownerLock_(ok.firm_id, true);
+      }
+      if(L && L.ok === false){ try{ await sb.auth.signOut(); }catch(e){} loginRoleNow_ = ''; loginNotice_ = L.msg || 'Owner is already logged in on another device.'; render(); return; }
+    }
+    loginRoleSave_(ok.role === 'owner' ? 'owner' : (ok.role === 'customer' ? 'customer' : (loginRole_() === 'customer' ? 'customer' : 'staff')), ok.license_id);
     bizSetLicense_(ok.license_id);
     finishLogin_({ token:session.access_token, email, name, firmId:ok.firm_id, role:ok.role, plan:ok.plan, staffLimit:ok.staff_limit, validUntil:ok.valid_until });
     if(ok.role === 'owner' && ok.plan === 'trial') setTimeout(()=>showPlansPopup_(ok.valid_until, ok.staff_limit), 800);
@@ -1912,9 +1937,10 @@ function renderFirmSetup(main){
     <div id="loginMsg"></div>
     <label>${BT_('Business name','बिज़नेस का नाम')}</label><input id="fsName" placeholder="${BT_('e.g. Subhash Sales Agencies','जैसे Subhash Sales Agencies')}">
     <button class="primary" style="margin-top:8px;" onclick="fsCreate_()">${BT_('Create my business','मेरा बिज़नेस बनाएं')}</button>
-    <div class="login-divider">${BT_('or','या')}</div>
+    ${loginRole_() === 'owner' ? '' : `<div class="login-divider">${BT_('or','या')}</div>
     <label>${BT_('Invite code or License ID','इनवाइट कोड या लाइसेंस आईडी')}</label><input id="fsCode" placeholder="ABCD1234 / BAHI-XXXXXXXX" style="text-transform:uppercase">
-    <button class="secondary" style="margin-top:8px;" onclick="fsJoin_()">${BT_('Join','जुड़ें')}</button>
+    <button class="secondary" style="margin-top:8px;" onclick="fsJoin_()">${BT_('Join as staff','स्टाफ के रूप में जुड़ें')}</button>
+    <button class="secondary" style="margin-top:8px;" onclick="fsJoinCust_()">${BT_('Join as customer','कस्टमर के रूप में जुड़ें')}</button>`}
     <button class="secondary" style="margin-top:8px;" onclick="logoutStaff().then(()=>{firmSetup_=null;render();})">${BT_('Use a different account','दूसरे अकाउंट से लॉगिन')}</button>
   </div><div style="text-align:center;margin-top:14px;"><a href="#" onclick="openHelp();return false;" style="font-weight:600;">🆘 ${BT_('Help','मदद')}</a></div></div>`;
 }
@@ -1922,9 +1948,17 @@ async function fsCreate_(){
   const n = (document.getElementById('fsName').value || '').trim();
   const msg = document.getElementById('loginMsg');
   if(!n){ msg.innerHTML = '<div class="msg err">Please enter the business name.</div>'; return; }
+  { const cf = await sb.rpc('can_create_firm'); if(!cf.error && cf.data && cf.data.ok === false){ msg.innerHTML = `<div class="msg err">${escapeHtml(cf.data.msg || 'You already have a business (main or backup owner). Only one business is allowed.')}</div>`; return; } }
   const { error } = await sb.rpc('create_firm', { p_name:n });
   if(error){ msg.innerHTML = `<div class="msg err">${escapeHtml(error.message)}</div>`; return; }
   firmSetup_ = null; await sbResolve_(n ? '' : '');
+}
+async function fsJoinCust_(){
+  const c = (document.getElementById('fsCode').value || '').trim().toUpperCase(), msg = document.getElementById('loginMsg');
+  if(!c){ msg.innerHTML = '<div class="msg err">Please enter the License ID.</div>'; return; }
+  const { error } = await sb.rpc('join_as_customer', { p_license:c });
+  if(error){ msg.innerHTML = `<div class="msg err">${escapeHtml(error.message)}</div>`; return; }
+  firmSetup_ = null; await sbResolve_('');
 }
 async function fsJoin_(){
   const c = (document.getElementById('fsCode').value || '').trim().toUpperCase();
@@ -2670,55 +2704,49 @@ window.addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); deferred
 window.addEventListener('appinstalled', ()=>{ deferredInstallPrompt_ = null; });
 
 function appShareUrl_(){ return location.href.split('#')[0].split('?')[0]; }
-function appShareText_(){ return t('share_app_text').replace('{NAME}', COMPANY_NAME).replace('{URL}', appShareUrl_()); }
+function appShareLic_(){ return String((bizProfile && bizProfile.licenseId) || '').trim(); }
+function appShareText_(){
+  const L = appShareLic_();
+  return BT_(`${COMPANY_NAME} (BahiAi) app:\n\n1) Download "BahiAi" from the Google Play Store.\n2) Login with your Google account.\n3) Tap "Join" and enter this License ID:\n${L}\n   (Staff: Join as staff · Customer: Join as customer)\n4) You can start after the owner approves you.`,
+    `${COMPANY_NAME} (BahiAi) ऐप:\n\n1) Google Play Store से "BahiAi" डाउनलोड करें।\n2) अपने Google अकाउंट से लॉगिन करें।\n3) "Join / जुड़ें" दबाकर यह लाइसेंस आईडी डालें:\n${L}\n   (स्टाफ: Join as staff · कस्टमर: Join as customer)\n4) मालिक के अप्रूव करने के बाद आप ऐप चला सकते हैं।`);
+}
 
 function openShareApp(){
   const old = document.getElementById('shareAppOverlay');
   if(old) old.remove();
-  const url = appShareUrl_();
-  const isFile = location.protocol === 'file:';
+  const L = appShareLic_();
   const ov = document.createElement('div');
   ov.id = 'shareAppOverlay';
   ov.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;';
   const btn = (id, bg, fg, label)=>`<button id="${id}" style="width:100%;background:${bg};color:${fg};border:none;border-radius:12px;padding:13px;font-weight:700;font-size:15px;margin-bottom:8px;">${label}</button>`;
+  const ok = !!L && (typeof isOwnerUser_ !== 'function' || isOwnerUser_());
   ov.innerHTML = `
     <div style="background:#fff;width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px 22px;box-shadow:0 -6px 24px rgba(0,0,0,.25);max-height:90vh;overflow:auto;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-        <div style="font-weight:700;font-size:16px;color:#1B2430;">📲 ${t('share_app_title')}</div>
+        <div style="font-weight:700;font-size:16px;color:#1B2430;">📲 ${BT_('Invite staff / customers','स्टाफ / कस्टमर को जोड़ें')}</div>
         <button id="shareAppClose" style="background:none;border:none;font-size:22px;color:#5b6472;">✕</button>
       </div>
-      <div style="font-size:12.5px;color:#1656A6;background:#EAF1FB;border-radius:10px;padding:8px 10px;margin-bottom:10px;word-break:break-all;">${escapeHtml(url)}</div>
-      ${isFile ? `<div class="msg err" style="margin-bottom:10px;">${t('share_app_file_warn')}</div>` : ''}
+      ${ok ? `<div style="font-size:12px;color:#5b6472;">${BT_('Your License ID','आपकी लाइसेंस आईडी')}</div>
+      <div style="font-size:22px;font-weight:800;letter-spacing:1px;color:#1656A6;background:#EAF1FB;border-radius:10px;padding:12px;margin:4px 0 10px;text-align:center;word-break:break-all;">${escapeHtml(L)}</div>
       ${btn('shareAppWa', '#25D366', '#063', t('share_app_wa'))}
       ${navigator.share ? btn('shareAppOther', '#1656A6', '#fff', t('share_app_other')) : ''}
-      ${btn('shareAppCopy', '#EAF1FB', '#1656A6', t('share_app_copy'))}
-      ${deferredInstallPrompt_ ? btn('shareAppInstall', '#FFC94D', '#1B2430', t('share_app_install')) : ''}
-      <div style="font-size:12px;color:#7e8896;margin-top:4px;">${t('share_app_steps')}</div>
+      ${btn('shareAppCopy', '#EAF1FB', '#1656A6', BT_('📋 Copy License ID + steps','📋 लाइसेंस आईडी + स्टेप्स कॉपी करें'))}
+      <div style="font-size:12px;color:#7e8896;margin-top:4px;">${BT_('They download the app from the Play Store, log in with Google, tap Join and enter this ID. You approve them in the app. No link is shared.','वे Play Store से ऐप डाउनलोड करें, Google से लॉगिन करें, Join दबाकर यह आईडी डालें। आप ऐप में उन्हें अप्रूव करेंगे। कोई लिंक शेयर नहीं होता।')}</div>` :
+      `<div class="msg err">${BT_('Only the owner can share the License ID.','सिर्फ़ मालिक लाइसेंस आईडी शेयर कर सकता है।')}</div>`}
     </div>`;
   document.body.appendChild(ov);
   const close = ()=>ov.remove();
   ov.addEventListener('click', e=>{ if(e.target === ov) close(); });
   document.getElementById('shareAppClose').onclick = close;
-  document.getElementById('shareAppWa').onclick = ()=>{
-    window.open('https://wa.me/?text=' + encodeURIComponent(appShareText_()), '_blank');
-  };
+  if(!ok) return;
+  document.getElementById('shareAppWa').onclick = ()=>{ window.open('https://wa.me/?text=' + encodeURIComponent(appShareText_()), '_blank'); };
   const other = document.getElementById('shareAppOther');
-  if(other) other.onclick = async ()=>{
-    try{ await navigator.share({ title: COMPANY_NAME, text: appShareText_() }); }catch(e){}
-  };
+  if(other) other.onclick = async ()=>{ try{ await navigator.share({ title: COMPANY_NAME, text: appShareText_() }); }catch(e){} };
   document.getElementById('shareAppCopy').onclick = async ()=>{
     const text = appShareText_();
     try{ await navigator.clipboard.writeText(text); }
-    catch(e){
-      const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
-      try{ document.execCommand('copy'); }catch(_){} ta.remove();
-    }
+    catch(e){ const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); }catch(_){} ta.remove(); }
     showInAppToast_(t('share_app_copied'));
-  };
-  const inst = document.getElementById('shareAppInstall');
-  if(inst) inst.onclick = async ()=>{
-    try{ deferredInstallPrompt_.prompt(); await deferredInstallPrompt_.userChoice; }catch(e){}
-    deferredInstallPrompt_ = null; close();
   };
 }
 
@@ -2825,6 +2853,30 @@ function render(){
 
 /* ---------------- LOGIN ---------------- */
 
+/* ==== LOGIN ROLES: Owner / Staff / Customer chooser (remembered) + BACKUP OWNER Gmail + one-owner-at-a-time lock ==== */
+/* ==== LOGIN ROLES: Owner / Staff / Customer chooser (remembered) + BACKUP OWNER Gmail + one-owner-at-a-time lock ==== */
+function lsGet_(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function lsPut_(k, v){ try{ if(v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); }catch(e){} }
+let loginRoleNow_ = '';   // chosen on THIS login screen only (not remembered): everybody sees the 3 options after every logout
+function loginRole_(){ return loginRoleNow_; }
+function loginRoleSave_(role, lic){ if(role === 'owner') lsPut_('ssa_lastLic', null); else if(lic) lsPut_('ssa_lastLic', String(lic).toUpperCase()); }
+function loginPickRole_(r){ loginRoleNow_ = r; if(r === 'owner') lsPut_('ssa_lastLic', null); render(); }
+function loginChangeRole_(){ loginRoleNow_ = ''; render(); }
+function loginLicInput_(el){ lsPut_('ssa_lastLic', String(el.value || '').trim().toUpperCase()); }
+function loginRoleHtml_(){
+  const r = loginRole_();
+  const big = (id, ic, en, hi, sub1, sub2)=>`<button onclick="loginPickRole_('${id}')" style="width:100%;text-align:left;background:#fff;border:1.5px solid #cfd8e6;border-radius:14px;padding:12px 14px;margin-bottom:8px;display:flex;gap:12px;align-items:center;"><span style="font-size:26px;">${ic}</span><span><b style="font-size:15px;color:#1B2430;">${BT_(en,hi)}</b><br><span style="font-size:12px;color:#5b6472;">${BT_(sub1,sub2)}</span></span></button>`;
+  if(!r) return `<div style="font-weight:700;margin:4px 0 8px;">${BT_('I am a…','मैं हूँ…')}</div>`
+    + big('owner','🏢','Owner','मालिक (Owner)','Run my own business','अपना बिज़नेस चलाएं')
+    + big('staff','👥','Staff','स्टाफ','Join with the owner\'s License ID','मालिक की लाइसेंस आईडी से जुड़ें')
+    + big('customer','🛒','Customer','कस्टमर','Order from a business','किसी बिज़नेस से ऑर्डर करें');
+  const nm = { owner:BT_('Owner','मालिक'), staff:BT_('Staff','स्टाफ'), customer:BT_('Customer','कस्टमर') }[r];
+  const lic = String(lsGet_('ssa_lastLic') || '');
+  return `<div style="display:flex;justify-content:space-between;align-items:center;background:#EAF1FB;border-radius:10px;padding:8px 10px;margin-bottom:10px;"><span>${BT_('Login as','लॉगिन:')} <b>${nm}</b></span><a href="#" onclick="loginChangeRole_();return false;" style="font-size:12.5px;font-weight:600;">${BT_('Change','बदलें')}</a></div>`
+    + (r === 'owner' ? '' : `<label>${BT_('Business License ID','बिज़नेस लाइसेंस आईडी')}</label><input id="loginLic" value="${escapeHtml(lic)}" oninput="loginLicInput_(this)" placeholder="BAHI-XXXXXXXX" style="text-transform:uppercase;margin-bottom:6px;"><div style="font-size:12px;color:#7e8896;margin-bottom:8px;">${BT_('Ask the owner for the License ID. Only needed the first time.','लाइसेंस आईडी मालिक से लें। सिर्फ़ पहली बार चाहिए।')}</div>`);
+}
+
+
 function renderLogin(main){
   if(swSetup_){ renderSwitchLicense_(main); return; }
   if(firmSetup_){ renderFirmSetup(main); return; }
@@ -2837,11 +2889,14 @@ function renderLogin(main){
         <p>${googleReady ? t('login_sub_google') : t('login_sub_manual')}</p>
         ${!cloudAvailable ? `<div class="msg err">${t('login_cloud_warning')}</div>` : ''}
         <div id="loginMsg">${loginNotice_ ? `<div class="msg info">${escapeHtml(loginNotice_)}</div>` : ''}</div>
+        ${loginRoleHtml_()}
+        <div id="loginGo" style="${loginRole_() ? '' : 'display:none'}">
         <label>${t('your_name')}</label>
         <input id="loginName" placeholder="${t('name_ph')}">
         ${googleReady
             ? `<div class="login-divider">${t('then_word')}</div><div id="googleSignInBtn"></div>`
             : `<button class="primary" onclick="loginStaffManual()">${t('continue_btn')}</button>`}
+        </div>
       </div>
       <div style="text-align:center;margin-top:12px;font-size:12.5px;color:#5b6472;">${BT_('By signing in you agree to our','साइन इन करके आप सहमत होते हैं')} <a href="terms.html" target="_blank" rel="noopener">Terms</a> &amp; <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div>
       <div style="text-align:center;margin-top:14px;"><a href="#" onclick="openHelp();return false;" style="font-weight:600;">🆘 ${BT_('Help','मदद')}</a></div>
@@ -2982,7 +3037,8 @@ function approveButtons_(email, again){
 function renderApprovals(main){
   const pending = staffApprovals.filter(s=>s.status==='pending').sort((a,b)=>new Date(b.requestedAt)-new Date(a.requestedAt));
   const approved = staffApprovals.filter(s=>s.status==='approved');
-  const rejected = staffApprovals.filter(s=>s.status==='rejected');
+  const rejected = staffApprovals.filter(s=>s.status==='rejected' && !s.blocked);
+  const blocked = staffApprovals.filter(s=>s.status==='rejected' && s.blocked);
 
   const pendingHtml = pending.length ? pending.map(s=>`
     <div class="cust-card">
@@ -2991,6 +3047,7 @@ function renderApprovals(main){
       <div class="action-row">
         ${approveButtons_(s.email, false)}
         <button class="action-btn del" onclick="rejectStaff('${jq_(s.email)}')">${t('reject')}</button>
+        <button class="action-btn del" onclick="blockStaff('${jq_(s.email)}')">⛔ Block</button>
       </div>
     </div>
   `).join('') : `<div class="empty">${t('no_pending_requests')}</div>`;
@@ -3033,6 +3090,7 @@ function renderApprovals(main){
         <button class="action-btn ${s.canCatFreeze ? 'del' : 'wa'}" onclick="toggleCatFreezePermission('${e}')">🖼️ ${s.canCatFreeze ? 'Block customer photo control' : 'Allow customer photo control'}</button>
         <button class="action-btn" onclick="setStaffRole('${e}','customer')">Make Customer</button>
         <button class="action-btn del" onclick="revokeStaff('${e}')">${t('revoke_access')}</button>
+        <button class="action-btn del" onclick="blockStaff('${e}')">⛔ Block / Suspend</button>
       </div>
     </div>
   `;
@@ -3044,9 +3102,17 @@ function renderApprovals(main){
       <div style="font-size:13px;color:#5b6472;">${escapeHtml(s.email)}</div>
       <div class="action-row">
         ${approveButtons_(s.email, true)}
+        <button class="action-btn del" onclick="blockStaff('${jq_(s.email)}')">⛔ Block</button>
       </div>
     </div>
   `).join('') : '';
+  const blockedHtml = blocked.map(s=>`
+    <div class="cust-card">
+      <div class="cust-head"><span class="name">${escapeHtml(s.name)}</span><span class="set-pill pending">⛔ Blocked</span></div>
+      <div style="font-size:13px;color:#5b6472;">${escapeHtml(s.email)}${s.blockedAt ? ' · ' + escapeHtml(fmtTime(s.blockedAt)) : ''}</div>
+      <div style="font-size:12px;color:#5b6472;margin-top:4px;">This Gmail cannot send a request to your business. It can still join another business.</div>
+      <div class="action-row"><button class="action-btn wa" onclick="unblockStaff('${jq_(s.email)}')">✅ Unblock</button></div>
+    </div>`).join('');
 
   main.innerHTML = `
     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><button class="btn-pill alt" onclick="openBizProfile()">🏢 Alter Company</button><button class="btn-pill alt" onclick="openBackup()">💾 Backup</button>${catDateBtn_().replace(' style="margin-left:auto"','')}</div>
@@ -3055,6 +3121,7 @@ function renderApprovals(main){
     <div class="card" style="margin-top:18px;"><h2>${t('approved_staff')} (${approved.length})</h2></div>
     ${approvedHtml}
     ${rejected.length ? `<div class="card" style="margin-top:18px;"><h2>${t('rejected_heading')} (${rejected.length})</h2></div>${rejectedHtml}` : ''}
+    ${blocked.length ? `<div class="card" style="margin-top:18px;"><h2>⛔ Blocked (${blocked.length})</h2></div>${blockedHtml}` : ''}
   `;
 }
 
@@ -3177,6 +3244,26 @@ async function rejectStaff(email){
   render();
 }
 
+async function blockStaff(email){
+  const s = staffApprovals.find(x=>x.email===email);
+  if(!s) return;
+  if(!confirm(`Block ${s.name} (${email})? They will be logged out of your business and cannot send a request again until you unblock. They can still join another business.`)) return;
+  markBusy(t('processing_word'));
+  s.status = 'rejected'; s.blocked = true; s.blockedAt = new Date().toISOString();
+  await saveApprovals();
+  await logActivity('Staff Blocked', `${s.name} (${email})`);
+  render();
+}
+async function unblockStaff(email){
+  const s = staffApprovals.find(x=>x.email===email);
+  if(!s) return;
+  if(!confirm(`Unblock ${s.name} (${email})? They will be able to send a new request.`)) return;
+  markBusy(t('processing_word'));
+  staffApprovals = staffApprovals.filter(x=>x.email !== email);   // row removed: a fresh request is possible again
+  await saveApprovals();
+  await logActivity('Staff Unblocked', `${s.name} (${email})`);
+  render();
+}
 async function revokeStaff(email){
   const s = staffApprovals.find(x=>x.email===email);
   if(!s) return;
@@ -14801,6 +14888,83 @@ function consentAccept_(){
   window.safeTermsOpen_ = function(){ consentOpen_(false); };   // the Backup/Help "Terms" buttons now show the full text
   const go = ()=>{ if(!consentOk_()) consentOpen_(true); };
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
+
+</script>
+<script>
+/* ==== LOGIN ROLES (part 2): BACKUP OWNER Gmail + one-owner-at-a-time lock ==== */
+/* ---- only one owner identity (main Gmail OR backup Gmail) active at a time. Needs the SQL in backup_owner.sql on the server ---- */
+let ownerHb_ = null, ownerFirm_ = '';
+function devName_(){
+  let id = lsGet_('ssa_devId'); if(!id){ id = Math.random().toString(36).slice(2, 6).toUpperCase(); lsPut_('ssa_devId', id); }
+  const u = navigator.userAgent || '', os = /Android/i.test(u) ? 'Android' : /iPhone|iPad/i.test(u) ? 'iPhone' : /Windows/i.test(u) ? 'Windows' : /Mac/i.test(u) ? 'Mac' : /Linux/i.test(u) ? 'Linux' : 'Device';
+  const br = /Edg\//.test(u) ? 'Edge' : /Chrome\//.test(u) ? 'Chrome' : /Firefox/i.test(u) ? 'Firefox' : /Safari/i.test(u) ? 'Safari' : '';
+  return os + (br ? ' ' + br : '') + ' #' + id;
+}
+function roleConfirm_(html, yesLbl){
+  return new Promise(res=>{
+    const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px;';
+    ov.innerHTML = `<div style="background:#fff;max-width:420px;width:100%;border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.35);"><div style="font-size:14.5px;line-height:1.5;color:#1B2430;">${html}</div><div style="display:flex;gap:8px;margin-top:16px;"><button id="rcNo" class="secondary" style="flex:1;">Cancel</button><button id="rcYes" class="primary" style="flex:1;">${yesLbl || 'Yes'}</button></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('#rcYes').onclick = ()=>{ ov.remove(); res(true); };
+    ov.querySelector('#rcNo').onclick = ()=>{ ov.remove(); res(false); };
+  });
+}
+async function ownerLock_(firmId, force){
+  try{
+    const r = await sb.rpc('owner_lock', { p_firm:firmId, p_device:devName_(), p_force:!!force });
+    if(r.error){ return null; }                 // server function not installed yet: do not block the owner
+    const d = r.data || {};
+    if(d.ok === false) return { ok:false, by:d.by || '', device:d.device || '', msg:d.msg || 'The owner is logged in on another device.' };
+    ownerFirm_ = firmId; clearInterval(ownerHb_);
+    ownerHb_ = setInterval(async()=>{ if(document.hidden || !navigator.onLine) return; const x = await ownerLock_(ownerFirm_, false); if(x && x.ok === false){ clearInterval(ownerHb_); alert('You were logged out: the owner logged in on another device (' + (x.device || x.by || '') + ').'); try{ logoutStaff(); }catch(e){} } }, 60000);
+    return { ok:true };
+  }catch(e){ return null; }
+}
+(function(){
+  const _lo = window.logoutStaff;
+  window.logoutStaff = async function(){
+    try{
+      if(ownerFirm_){ clearInterval(ownerHb_); try{ await sb.rpc('owner_unlock', { p_firm:ownerFirm_ }); }catch(e){} ownerFirm_ = ''; }
+      else if(currentStaff && currentStaff.firmId && !isOwnerUser_() && !isCustomerUser_() && navigator.onLine){ await sb.rpc('member_logout', { p_firm:currentStaff.firmId }); }   // only STAFF must be approved again by the owner (customers stay approved)
+    }catch(e){}
+    loginRoleNow_ = '';
+    return _lo.apply(this, arguments);
+  };
+})();
+
+/* ---- Backup owner card (inside the Backup screen, owner only) ---- */
+async function boLoad_(){
+  const el = document.getElementById('boBox'); if(!el) return;
+  let cur = '';
+  try{ const r = await sb.rpc('get_backup_owner', { p_firm:currentStaff.firmId }); if(!r.error) cur = r.data || ''; else { el.innerHTML = `<div class="msg info" style="font-size:12.5px;">🔐 ${BT_('Backup owner: server setup pending (run backup_owner.sql in Supabase).','बैकअप मालिक: सर्वर सेटअप बाकी है (Supabase में backup_owner.sql चलाएं)।')}</div>`; return; } }catch(e){ return; }
+  el.innerHTML = `<div style="background:#fff;border:1.5px solid #cfd8e6;border-radius:14px;padding:12px;margin-bottom:10px;">
+    <div style="font-weight:700;">🔐 ${BT_('Backup owner Gmail','बैकअप मालिक Gmail')}</div>
+    <div style="font-size:12.5px;color:#5b6472;margin:4px 0 8px;">${BT_('If your main Gmail is lost, this Gmail can log in as owner. Both cannot be used at the same time.','मुख्य Gmail खो जाए तो इस Gmail से मालिक के रूप में लॉगिन हो सकेगा। दोनों एक साथ नहीं चल सकते।')}</div>
+    <input id="boEmail" type="email" placeholder="backup@gmail.com" value="${escapeHtml(cur)}" style="margin-bottom:6px;">
+    <div style="display:flex;gap:8px;"><button class="primary" onclick="boSave_()">${BT_('Save','सेव करें')}</button>${cur ? `<button class="secondary" onclick="boRemove_()">${BT_('Remove','हटाएं')}</button>` : ''}</div><div id="boMsg" style="margin-top:6px;"></div></div>`;
+}
+async function boSave_(){
+  const e = String(document.getElementById('boEmail').value || '').trim().toLowerCase(), m = document.getElementById('boMsg');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)){ m.innerHTML = '<div class="msg err">Please enter a valid Gmail.</div>'; return; }
+  if(e === String(currentStaff.mobile || '').toLowerCase()){ m.innerHTML = '<div class="msg err">Backup must be a different Gmail.</div>'; return; }
+  if(!confirm(BT_('Make '+e+' a backup OWNER? That person gets full access to all your business data.',''+e+' को बैकअप मालिक बनाएं? उसे आपके पूरे बिज़नेस डेटा का पूरा एक्सेस मिलेगा।'))) return;
+  const r = await sb.rpc('set_backup_owner', { p_firm:currentStaff.firmId, p_email:e });
+  if(r.error){ m.innerHTML = `<div class="msg err">${escapeHtml(r.error.message)}</div>`; return; }
+  m.innerHTML = '<div class="msg ok">✓ Saved</div>'; boLoad_();
+}
+async function boRemove_(){
+  if(!confirm(BT_('Remove the backup owner?','बैकअप मालिक हटाएं?'))) return;
+  const r = await sb.rpc('set_backup_owner', { p_firm:currentStaff.firmId, p_email:'' });
+  if(r.error){ document.getElementById('boMsg').innerHTML = `<div class="msg err">${escapeHtml(r.error.message)}</div>`; return; }
+  boLoad_();
+}
+(function(){
+  const _ob = window.openBackup;
+  if(typeof _ob === 'function') window.openBackup = function(){
+    _ob.apply(this, arguments);
+    try{ if(isOwnerUser_() && currentStaff && currentStaff.firmId){ const sb0 = document.getElementById('safeBox'); if(sb0 && !document.getElementById('boBox')){ const d = document.createElement('div'); d.id = 'boBox'; sb0.parentNode.insertBefore(d, sb0); boLoad_(); } } }catch(e){}
+  };
 })();
 
 </script>
