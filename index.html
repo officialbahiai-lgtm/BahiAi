@@ -6281,7 +6281,7 @@ function catGridHtml_(){
   const q = catSearch.trim().toLowerCase();
   const list = catalog.filter(c=>(!window.catViewOk_ || catViewOk_(c)) && (!q || (c.name + ' ' + (c.sizes||'') + ' ' + (c.brand||'')).toLowerCase().includes(q)));
   const total = list.length; list.splice(catShow);
-  if(!list.length) return `<div class="empty">${catalog.length ? 'No design found' : 'No designs yet — tap “ADD NEW DESIGN” to upload your first photo'}</div>`;
+  if(!list.length) return `<div class="empty">${catalog.length ? 'No item found' : 'No items yet — tap “ADD NEW ITEM” to upload your first photo'}</div>`;
   return `<div class="cat-grid">${list.map(c=>`
     <div class="cat-card ${c.hidden ? 'hid' : ''}" onclick="openCatForm('${c.id}')">
       <label class="cat-chk" onclick="event.stopPropagation()"><input type="checkbox" ${catSel.has(c.id) ? 'checked' : ''} onchange="toggleCatSel('${c.id}', this.checked)"></label>
@@ -6305,7 +6305,7 @@ function renderCatalog(main){
       ${catSel.size ? `<button class="btn-pill" style="background:#25D366;color:#063" onclick="catSendPhotos()">📷 Send ${catSel.size} photo${catSel.size > 1 ? 's' : ''} on WhatsApp</button><button class="btn-pill alt" onclick="openCatShare(true)">Share ${catSel.size} selected link</button>${canCurrentUserDelete() ? `<button class="btn-pill" style="background:#c0392b;color:#fff" onclick="deleteSelectedCatDesigns()">🗑️ Delete ${catSel.size}</button>` : ''}<button class="btn-pill ghost" onclick="catSel.clear();render()">Clear</button>` : ''}
     </div>
     <div id="catGrid">${catGridHtml_()}</div>
-    <button class="fab" onclick="openCatForm()">＋ ADD NEW DESIGN</button>`;
+    <button class="fab" onclick="openCatForm()">＋ ADD NEW ITEM</button>`;
   catHydrate_(main);
 }
 function onCatSearch(v){ catSearch = v; const g = gid_('catGrid'); if(g){ g.innerHTML = catGridHtml_(); catHydrate_(g); } }
@@ -6320,7 +6320,7 @@ function openCatForm(id, keep){
   const ov = document.createElement('div');
   ov.className = 'modal-ov'; ov.id = 'catFormOv';
   ov.innerHTML = `<div class="modal-sheet">
-    <div class="voice-head"><b>${id ? 'Edit Design' : 'Add New Design'}</b><button class="voice-x" onclick="closeCatForm()">✕</button></div>
+    <div class="voice-head"><b>${id ? 'Edit Item' : 'Add New Item'}</b><button class="voice-x" onclick="closeCatForm()">✕</button></div>
     <div id="catFormMsg"></div>
     <label>Photo ${id ? '(leave empty to keep the same photo)' : '*'}</label>
     <div class="cat-prev" id="catPrev">${id ? `<img data-cid="${id}" alt="">` : 'No photo'}</div>
@@ -6332,12 +6332,14 @@ function openCatForm(id, keep){
     <input type="file" id="catCam" accept="image/*" capture="environment" hidden onchange="onCatFile(this)">
     <input type="file" id="catFile" accept="image/*" hidden onchange="onCatFile(this)">
     <div id="catOcr"></div>
-    <label>Design Name / Number *</label>
-    <input id="catName" class="fgap" value="${escapeHtml(c.name || '')}" placeholder="e.g. T16004">
+    <label>Item Name *</label>
+    <input id="catName" class="fgap" value="${escapeHtml(c.name || '')}" placeholder="e.g. T16004 / Rice 25 kg / Paint 1 ltr">
     <div class="two fgap">
-      <div><label>Size</label><input id="catSizes" value="${escapeHtml(c.sizes || '')}" placeholder="e.g. 32/36" autocomplete="off" onfocus="szOpen_(this,true)" oninput="szFilter_()"></div>
+      <div><label style="display:flex;align-items:center;gap:6px;">${kindSelectHtml_('catSizeKind', SIZE_KINDS_, c.sizeKind || sizeKind || 'Size', t('size'), "")}</label><input id="catSizes" value="${escapeHtml(c.sizes || '')}" placeholder="e.g. 32/36" autocomplete="off" onfocus="szOpen_(this,true)" oninput="szFilter_()"></div>
       <div><label>Rate</label><input id="catRate" type="number" inputmode="decimal" value="${c.rate || ''}" placeholder="e.g. 543"></div>
     </div>
+    <label>${BT_('Unit (how this item is ordered)', 'यूनिट (यह आइटम कैसे ऑर्डर होता है)')}</label>
+    <div class="fgap">${unitSelectHtml_('catUnit', c.unit || (function(){ try{ return localStorage.getItem('ssa_catUnit') || ''; }catch(e){ return ''; } })() || unitDefault_(), 'width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;', '')}</div>
     <label>Brand (optional)</label>
     <input id="catBrand" class="fgap" list="brandList" value="${escapeHtml(c.brand || '')}">
     ${catHfBox_('s')}
@@ -6676,7 +6678,7 @@ async function saveCatForm(next){
   const msg = gid_('catFormMsg');
   const err = h=>{ msg.innerHTML = `<div class="msg err">${h}</div>`; };
   const name = gid_('catName').value.trim();
-  if(!name) return err('Please enter the design name / number');
+  if(!name) return err('Please enter the item name');
   if(!catEditId && !catFile) return err('Please choose a photo');
   if(catFile && !navigator.onLine) return err('Internet is needed to upload a photo');
   if(catFile){ try{ await driveToken_(); }catch(e){ return err('Google Drive is not connected. The business owner must tap “Connect Google Drive” in the Catalog tab first.'); } }
@@ -6695,6 +6697,7 @@ async function saveCatForm(next){
 
   it.name = name;
   it.sizes = gid_('catSizes').value.trim();
+  { const sk = gid_('catSizeKind'), un = gid_('catUnit'); it.sizeKind = sk ? sk.value : (it.sizeKind || 'Size'); it.unit = un ? un.value : (it.unit || unitDefault_()); try{ localStorage.setItem('ssa_catUnit', it.unit); }catch(e){} }
   it.rate = gid_('catRate').value.trim();
   it.brand = gid_('catBrand').value.trim();
   it.hideFor = catHideFor.slice();
@@ -6702,7 +6705,7 @@ async function saveCatForm(next){
   else catalog.unshift(it);
   await saveCatalog();
   await logActivity(catEditId ? 'Catalog Design Edited' : 'Catalog Design Added', name);
-  const keep = { sizes:it.sizes, rate:it.rate, brand:it.brand, hideFor:it.hideFor };
+  const keep = { sizes:it.sizes, rate:it.rate, brand:it.brand, hideFor:it.hideFor, unit:it.unit, sizeKind:it.sizeKind };
   const wasEdit = !!catEditId;
   closeCatForm();
   render();
@@ -7343,7 +7346,7 @@ function pubGrid_(){
       <div class="cat-img" onclick="pubZoom('${c.id}')" style="cursor:zoom-in"><img data-cid="${c.id}" alt=""></div>
       <div class="cat-meta"><div class="cat-rate">${r ? 'Rate: ₹' + r : ''}</div><div class="cat-name">${escapeHtml(catTitle_(c))}</div></div>
       <button class="pub-add ${inCart ? 'in' : ''}" onclick="pubAdd('${c.id}')">${inCart ? '✓ In Order · Edit' : '＋ Add to Order'}</button>
-    </div>`; }).join('')}</div>${all.length > l.length ? `<div style="text-align:center;margin:14px 0"><button class="btn-pill ghost" onclick="pubShow+=150;pubGrid_()">Show more (${all.length - l.length} more)</button></div>` : ''}` : `<div class="empty">${catalog.length ? 'No design found' : 'Loading catalog…'}</div>`;
+    </div>`; }).join('')}</div>${all.length > l.length ? `<div style="text-align:center;margin:14px 0"><button class="btn-pill ghost" onclick="pubShow+=150;pubGrid_()">Show more (${all.length - l.length} more)</button></div>` : ''}` : `<div class="empty">${catalog.length ? 'No item found' : 'Loading catalog…'}</div>`;
   catHydrate_(g);
 }
 function pubFab_(){
@@ -7387,7 +7390,7 @@ function pubAdd(id){
   if(i < 0){
     const it = catalog.find(c=>c.id === id);
     const first = ((it && it.sizes) || '').split(/[,\s]+/).filter(Boolean)[0] || '';
-    pubCart.push({ id, rows:[{ size:first, qty:1, unit:unitDefault_() }] });
+    pubCart.push({ id, rows:[{ size:first, qty:1, unit:(it && it.unit && unitsEnabled_().concat(it.unit).includes(it.unit) ? it.unit : unitDefault_()) }] });
     i = pubCart.length - 1;
     pubSave_();
   }
@@ -7410,10 +7413,10 @@ function pubEditorHtml_(ci){
   const ent = pubCart[ci], it = catalog.find(c=>c.id === ent.id); if(!it) return '';
   const chips = (it.sizes || '').split(/[,\s]+/).filter(Boolean), r = catRate_(it);
   return `<div class="pub-ent">
-    <div class="pub-ent-h"><img data-cid="${it.id}" alt=""><div><b>${escapeHtml(it.name)}</b><div class="subtle">${r ? 'Rate: ₹' + r : ''}${it.sizes ? ' · Size: ' + escapeHtml(it.sizes) : ''}</div></div><button class="x" onclick="pubRemove(${ci})" title="Remove">🗑</button></div>
+    <div class="pub-ent-h"><img data-cid="${it.id}" alt=""><div><b>${escapeHtml(it.name)}</b><div class="subtle">${r ? 'Rate: ₹' + r + (it.unit ? ' / ' + escapeHtml(unitUi_(it.unit)) : '') : ''}${it.sizes ? ' · ' + escapeHtml(it.sizeKind || 'Size') + ': ' + escapeHtml(it.sizes) : ''}${it.unit ? ' · ' + escapeHtml(unitUi_(it.unit)) : ''}</div></div><button class="x" onclick="pubRemove(${ci})" title="Remove">🗑</button></div>
     ${chips.length ? `<div class="pub-chips">${chips.map(s=>`<button class="size-suggest-item" data-s="${escapeHtml(s)}" onclick="pubChip(${ci}, this.dataset.s)">${escapeHtml(s)}</button>`).join('')}</div>` : ''}
     ${ent.rows.map((row, ri)=>`<div class="pub-row">
-      <input placeholder="Size e.g. 32/36" value="${escapeHtml(row.size)}" autocomplete="off" data-x="${escapeHtml(it.sizes || '')}" onfocus="szOpen_(this,false)" oninput="pubSet(${ci},${ri},'size',this.value);szFilter_()">
+      <input placeholder="${escapeHtml((it.sizeKind || 'Size') === 'Size' ? 'Size e.g. 32/36' : it.sizeKind)}" value="${escapeHtml(row.size)}" autocomplete="off" data-x="${escapeHtml(it.sizes || '')}" onfocus="szOpen_(this,false)" oninput="pubSet(${ci},${ri},'size',this.value);szFilter_()">
       <input type="number" min="1" inputmode="numeric" value="${row.qty}" oninput="pubSet(${ci},${ri},'qty',this.value)">
       ${unitSelectHtml_('', row.unit || unitDefault_(), '', `pubSet(${ci},${ri},'unit',this.value)`)}
       <button onclick="pubDelRow(${ci},${ri})" title="Remove size">✕</button></div>`).join('')}
@@ -7477,7 +7480,7 @@ function pubZoom(id){
   ov.innerHTML = `<div class="modal-sheet">
     <div class="voice-head"><b>${escapeHtml(it.name)}</b><button class="voice-x" id="pzX">✕</button></div>
     <img class="zoom-img" id="pzImg" alt="">
-    <div style="margin:10px 0;font-size:15px">${r ? '<b>Rate: ₹' + r + '</b>' : ''}${it.sizes ? ' &nbsp;·&nbsp; Size: ' + escapeHtml(it.sizes) : ''}</div>
+    <div style="margin:10px 0;font-size:15px">${r ? '<b>Rate: ₹' + r + (it.unit ? ' / ' + escapeHtml(unitUi_(it.unit)) : '') + '</b>' : ''}${it.sizes ? ' &nbsp;·&nbsp; ' + escapeHtml(it.sizeKind || 'Size') + ': ' + escapeHtml(it.sizes) : ''}${it.unit ? ' &nbsp;·&nbsp; ' + escapeHtml(unitUi_(it.unit)) : ''}</div>
     <button class="primary" id="pzAdd">${inCart ? '✓ In Order · Edit' : '＋ Add to Order'}</button></div>`;
   document.body.appendChild(ov);
   const close = ()=>ov.remove();
@@ -8445,9 +8448,69 @@ function renderVouchers(main){
       <input placeholder="Search no. / party / narration" value="${escapeHtml(vchQuery)}" data-srch="1" oninput="vchQuery=this.value;srchRender_()" style="flex:1;min-width:140px;"></div>
     ${table(list, who, VCH_LABEL_[vchView] + ' register')}</div>`;
 }
+/* ---- ledger lists for the voucher screens: EVERY ledger the user created (owner / capital / bank / expense ...) + parties ---- */
+function vchNamesAll_(){
+  const seen = new Set(), out = [], add = n=>{ n = String(n || '').trim(); const k = n.toLowerCase(); if(!n || seen.has(k)) return; seen.add(k); out.push(n); };
+  const disp = (typeof lgDispMap_ === 'function') ? lgDispMap_() : {};
+  acctParties.forEach(p=>add(p.name));
+  Object.keys(acctLedgers || {}).forEach(k=>add(((typeof lgMeta_ === 'function' && lgMeta_(k).name) || disp[k] || tNice_(k))));
+  COMMON_LEDGERS_.forEach(add);
+  return out;
+}
+function vchNamesCb_(){          // Cash / Bank ledgers only (what Dr / Cr of a receipt, payment or contra may use)
+  const seen = new Set(), out = [], add = n=>{ n = String(n || '').trim(); const k = n.toLowerCase(); if(!n || seen.has(k)) return; seen.add(k); out.push(n); };
+  add('Cash'); add('Bank');
+  const disp = (typeof lgDispMap_ === 'function') ? lgDispMap_() : {};
+  Object.keys(acctLedgers || {}).forEach(k=>{ if(acctLedgers[k] === 'cash' || acctLedgers[k] === 'bank') add(((typeof lgMeta_ === 'function' && lgMeta_(k).name) || disp[k] || tNice_(k))); });
+  return out;
+}
+function vchDl_(){
+  const o = n=>`<option value="${escapeHtml(n)}">`;
+  return `<datalist id="vchLedgerList">${vchNamesAll_().map(o).join('')}</datalist><datalist id="vchCbList">${vchNamesCb_().map(o).join('')}</datalist>`;
+}
+function vchIsCb_(n){ const g = ledgerGroupOf_(n); return g === 'cash' || g === 'bank'; }
+function vchAcc_(v){                // the cash / bank ledger of a receipt or payment: [name, group]
+  const a = String(v.acc || '').trim();
+  if(a){ const g = ledgerGroupOf_(a); return [a, g === 'cash' ? 'cash' : 'bank']; }
+  return /^cash$/i.test(v.mode || '') ? ['Cash', 'cash'] : ['Bank', 'bank'];
+}
+function vchNewLedger_(t, i){
+  const d = vchDraft_; if(!d) return;
+  const cur = t === 'party' ? d.party : t === 'acc' ? d.acc : t === 'from' ? d.fromAcc : t === 'to' ? d.toAcc : ((d.lines[i] || {}).ledger || '');
+  const under = (t === 'acc' || t === 'from' || t === 'to') ? 'Bank Accounts' : (t === 'party' ? (d.kind === 'payment' ? 'Sundry Creditors' : 'Sundry Debtors') : undefined);
+  ledgerForm_({ name:cur || '', under, kind:d.kind === 'payment' ? 'purchase' : 'sale', after:p=>{
+    if(t === 'party'){ d.party = p.name; d.alloc = {}; } else if(t === 'acc'){ d.acc = p.name; d.accPick = true; } else if(t === 'from'){ d.fromAcc = p.name; } else if(t === 'to'){ d.toAcc = p.name; } else if(d.lines[i]) d.lines[i].ledger = p.name;
+    vchForm_(); } });
+}
+function vjSide_(l){ return l.side || (Number(l.cr) > 0 && !(Number(l.dr) > 0) ? 'Cr' : 'Dr'); }
+function vjSum_(skip){ let dr = 0, cr = 0; vchDraft_.lines.forEach((l, j)=>{ if(j === skip) return; dr += Number(l.dr) || 0; cr += Number(l.cr) || 0; }); return [r2_(dr), r2_(cr)]; }
+function vchJBal_(from){            // Dr typed on one line -> the open line gets the matching Cr automatically (and the other way round)
+  const d = vchDraft_; let t = -1;
+  for(let j = d.lines.length - 1; j >= 0; j--){ if(j === from) continue; const l = d.lines[j]; if(l.auto || (!(Number(l.dr) > 0) && !(Number(l.cr) > 0))){ t = j; break; } }
+  if(t < 0) return;
+  const [dr, cr] = vjSum_(t), df = r2_(dr - cr), l = d.lines[t];
+  if(df > 0){ l.side = 'Cr'; l.cr = String(df); l.dr = ''; l.auto = true; }
+  else if(df < 0){ l.side = 'Dr'; l.dr = String(-df); l.cr = ''; l.auto = true; }
+  else if(l.auto){ l.dr = ''; l.cr = ''; }
+}
+function vjAmt_(i, side, val){
+  const l = vchDraft_.lines[i]; l.side = side; l.auto = false;
+  if(side === 'Dr'){ l.dr = val; if(val !== '') l.cr = ''; } else { l.cr = val; if(val !== '') l.dr = ''; }
+  vchJBal_(i); vchTot_();
+}
+function vjFlip_(i){
+  const l = vchDraft_.lines[i], s = vjSide_(l) === 'Dr' ? 'Cr' : 'Dr', a = Number(l.dr) || Number(l.cr) || 0;
+  l.side = s; l.auto = false; l.dr = s === 'Dr' && a ? String(a) : ''; l.cr = s === 'Cr' && a ? String(a) : '';
+  vchJBal_(i); vchForm_();
+}
+function vchAddLine_(){
+  const [dr, cr] = vjSum_(-1); vchDraft_.lines.push({ ledger:'', dr:'', cr:'', side:dr > cr ? 'Cr' : 'Dr', auto:true });
+  vchJBal_(-1);
+}
 function vchOpen_(kind, id){
   const old = id ? acctVouchers.find(x=>x.id === id) : null;
-  vchDraft_ = old ? JSON.parse(JSON.stringify(old)) : { id:uid(), kind, no:'', date:todayIso_(), party:'', mode:'Cash', ref:'', amount:'', against:'', narration:'', status:'active', fromAcc:'Cash', toAcc:'Bank', lines:[{ ledger:'', dr:'', cr:'' }, { ledger:'', dr:'', cr:'' }] };
+  vchDraft_ = old ? JSON.parse(JSON.stringify(old)) : { id:uid(), kind, no:'', date:todayIso_(), party:'', mode:'Cash', acc:'Cash', accPick:false, ref:'', amount:'', against:'', narration:'', status:'active', fromAcc:'Cash', toAcc:'Bank', lines:[{ ledger:'', dr:'', cr:'', side:'Dr' }, { ledger:'', dr:'', cr:'', side:'Cr', auto:true }] };
+  if(old){ if(!vchDraft_.acc && (old.kind === 'payment' || old.kind === 'receipt')) vchDraft_.acc = vchAcc_(old)[0]; vchDraft_.accPick = true; }
   if(!old) vchDraft_.no = nextInvoiceNo_(acctVouchers, kind, vchDraft_.date);
   vchDraft_.alloc = {}; if(old) (old.alloc || []).forEach(a=>{ vchDraft_.alloc[a.invId] = a.amount; });
   const ex = document.getElementById('vchOv'); if(ex) ex.remove();
@@ -8457,37 +8520,73 @@ function vchOpen_(kind, id){
   document.body.appendChild(ov);
   vchForm_(); if(tvOn_()) tvStartFocus_();
 }
+function vchModeChg_(m){
+  vchDraft_.mode = m;
+  if(!vchDraft_.accPick){ vchDraft_.acc = /^cash$/i.test(m) ? 'Cash' : 'Bank'; const el = document.getElementById('vchAccIn'); if(el) el.value = vchDraft_.acc; }
+}
+function vchAccChg_(v){
+  const d = vchDraft_; d.acc = String(v || '').trim(); d.accPick = true;
+  if(d.acc && !ledgerGroupOf_(d.acc)) tvNewPop_('ledger', d.acc, ()=>vchNewLedger_('acc'));
+}
+// one body for both screens (Tally style / phone style). Order: Dr / Cr accounts, amount, bills ... then a gap, then Narration and Mode.
+function vchBody_(d, tv){
+  const fld = tv ? (l, h)=>`<div class="tv-field"><label>${l}</label>${h}</div>` : (l, h, full)=>`<div style="${full ? 'grid-column:1/-1;' : ''}"><label style="font-size:13px;font-weight:600;">${l}</label>${h}</div>`;
+  const inp = tv ? '' : 'style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"';
+  const sty = (extra)=>tv ? `style="${extra}"` : 'style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"';
+  const nx = "if(event.key==='Enter'){event.preventDefault();const a=[...document.querySelectorAll('.tv-form input,.tv-form select,.tv-form textarea')];const j=a.indexOf(this);if(a[j+1])a[j+1].focus();}";
+  const newBtn = (t, i)=>`<button type="button" class="btn-pill ghost" style="margin-left:6px;padding:5px 10px;font-size:12px;white-space:nowrap;" onclick="vchNewLedger_('${t}'${i === undefined ? '' : ',' + i})">＋ New ledger</button>`;
+  const wrap = h=>tv ? h : `<div style="display:flex;align-items:center;">${h}</div>`;
+  const tag = (s, c)=>`<span style="display:inline-block;min-width:26px;text-align:center;font-weight:800;color:#fff;background:${c};border-radius:5px;padding:1px 5px;margin-right:4px;font-size:12px;">${s}</span>`;
+  if(d.kind === 'journal'){
+    const [dr, cr] = vjSum_(-1), diff = r2_(dr - cr);
+    const accType = (l, i)=>(l.ledger && !ledgerGroupOf_(l.ledger)) ? `<select style="margin-top:2px;font-size:12px;" onchange="vchDraft_.lines[${i}].grp=this.value"><option value="">Account type?</option>${VCH_GROUPS_.concat([['asset','Other asset'],['liab','Other liability']]).map(g=>`<option value="${g[0]}" ${l.grp === g[0] ? 'selected' : ''}>${g[1]}</option>`).join('')}</select>` : '';
+    const rows = d.lines.map((l, i)=>{
+      const s = vjSide_(l), nf = `tvFocusNext_={r:${i},c:'${s === 'Cr' ? 'cr' : 'dr'}'};`;
+      const ledIn = `<input data-r="${i}" data-c="ledger" list="vchLedgerList" placeholder="Ledger / party" value="${escapeHtml(l.ledger)}" oninput="vchDraft_.lines[${i}].ledger=this.value" onchange="vchDraft_.lines[${i}].ledger=this.value;${nf}vchForm_()" ${tv ? '' : 'style="flex:1;min-width:0;padding:9px;border:1px solid #d7e3ee;border-radius:8px;"'}>`;
+      const sideBtn = `<button type="button" id="vjS${i}" title="Tap to change Dr / Cr" onclick="vjFlip_(${i})" style="border:none;cursor:pointer;font-weight:800;color:#fff;border-radius:6px;padding:5px 9px;background:${s === 'Dr' ? '#1656A6' : '#B45309'};">${s}</button>`;
+      const dIn = `<input id="vjD${i}" data-r="${i}" data-c="dr" type="number" step="any" placeholder="Debit" value="${l.dr}" style="text-align:right;${tv ? '' : 'min-width:0;padding:9px;border:1px solid #d7e3ee;border-radius:8px;'}" oninput="vjAmt_(${i},'Dr',this.value)">`;
+      const cIn = `<input id="vjC${i}" data-r="${i}" data-c="cr" type="number" step="any" placeholder="Credit" value="${l.cr}" style="text-align:right;${tv ? '' : 'min-width:0;padding:9px;border:1px solid #d7e3ee;border-radius:8px;'}" oninput="vjAmt_(${i},'Cr',this.value)">`;
+      const del = d.lines.length > 2 ? `<button class="x" onclick="vchDraft_.lines.splice(${i},1);vchForm_()">✕</button>` : '';
+      if(tv) return `<tr><td style="text-align:center;">${sideBtn}</td><td>${ledIn}${newBtn('line', i)}${accType(l, i)}</td><td>${dIn}</td><td>${cIn}</td><td style="width:30px;text-align:center;">${del}</td></tr>`;
+      return `<div style="margin-top:8px;padding:8px;border:1px solid #e3ebf3;border-radius:10px;"><div style="display:flex;gap:6px;align-items:center;">${sideBtn}${ledIn}${del}</div><div style="display:flex;gap:6px;margin-top:6px;align-items:center;">${dIn}${cIn}${newBtn('line', i)}</div>${accType(l, i)}</div>`;
+    }).join('');
+    return tv ? `<div class="tv-grid"><table class="tv-tbl" id="tvJ" onkeydown="tvEnter_(event)"><thead><tr><th style="width:56px;">Dr/Cr</th><th>Particulars (Ledger / Party)</th><th style="width:150px;text-align:right;">Debit</th><th style="width:150px;text-align:right;">Credit</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div style="margin-top:6px;"><button class="btn-pill ghost" onclick="tvFocusNext_={r:vchDraft_.lines.length,c:'ledger'};vchAddLine_();vchForm_()">＋ Add line</button></div>
+        <div id="vchTot" style="margin-top:8px;font-weight:700;">Debit ${inr_(dr)} · Credit ${inr_(cr)} ${diff ? `<span style="color:#c0392b;">· Difference ${inr_(Math.abs(diff))}</span>` : '<span style="color:#1e8449;">· Balanced ✓</span>'}</div>
+        <div class="subtle" style="font-size:12px;margin-top:4px;">Type the amount on the Dr line - the Cr line fills by itself. Tap Dr / Cr to change the side.</div>`
+      : `<div style="margin-top:10px;"><b>Entries</b> <span style="font-size:12px;color:#5b6472;">(type Dr amount - Cr fills by itself)</span></div>${rows}<button class="btn-pill ghost" style="margin-top:8px;" onclick="vchAddLine_();vchForm_()">＋ Add line</button>
+        <div id="vchTot" style="margin-top:8px;font-weight:700;">Debit ${inr_(dr)} · Credit ${inr_(cr)} ${diff ? `<span style="color:#c0392b;">· Difference ${inr_(Math.abs(diff))}</span>` : '<span style="color:#1e8449;">· Balanced ✓</span>'}</div>`;
+  }
+  if(d.kind === 'contra'){
+    const cbIn = (k, t)=>wrap(`<input list="vchCbList" value="${escapeHtml(d[k] || '')}" oninput="vchDraft_.${k}=this.value" ${tv ? 'style="flex:1;max-width:360px;"' : 'style="flex:1;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"'}>${newBtn(t)}`);
+    return fld(tag('Dr', '#1656A6') + 'To account (money comes in)', cbIn('toAcc', 'to'), true) + fld(tag('Cr', '#B45309') + 'From account (money goes out)', cbIn('fromAcc', 'from'), true) +
+      fld('Amount ₹', `<input ${tv ? 'data-tvstart="1"' : ''} type="number" step="any" value="${d.amount}" oninput="vchDraft_.amount=this.value" ${tv ? 'style="width:170px;"' : inp}>`) +
+      '<div class="subtle" style="font-size:12px;">Contra = transfer between Cash and Bank (for example cash deposited in the bank). Choose Cash / Bank ledgers only.</div>' +
+      `<div style="height:14px;${tv ? '' : 'grid-column:1/-1;'}"></div>` + fld('Cheque / reference', `<input value="${escapeHtml(d.ref || '')}" oninput="vchDraft_.ref=this.value" ${inp}>`);
+  }
+  const rec = d.kind === 'receipt';
+  const accF = fld(tag(rec ? 'Dr' : 'Cr', rec ? '#1656A6' : '#B45309') + (rec ? 'Deposited in (Cash / Bank account)' : 'Paid from (Cash / Bank account)'), wrap(`<input id="vchAccIn" list="vchCbList" value="${escapeHtml(d.acc || '')}" onchange="vchAccChg_(this.value)" ${tv ? 'style="flex:1;max-width:360px;font-weight:700;"' : 'style="flex:1;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"'}>${newBtn('acc')}`), true);
+  const partyF = fld(tag(rec ? 'Cr' : 'Dr', rec ? '#B45309' : '#1656A6') + (rec ? 'Received from (Account)' : 'Paid to (Account)'),
+    wrap(`<input ${tv ? 'data-tvstart="1"' : ''} list="vchLedgerList" value="${escapeHtml(d.party)}" oninput="vchDraft_.party=this.value" onchange="vchDraft_.party=this.value;vchDraft_.alloc={};${tv ? "tvFocusNext_={r:'a',c:'amt'};" : ''}vchForm_();vchChkParty_()" ${tv ? `style="flex:1;max-width:460px;font-size:16px;font-weight:700;" onkeydown="${nx}"` : 'style="flex:1;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"'}>${newBtn('party')}`), true);
+  const top = rec ? accF + partyF : partyF + accF;     // Dr side first
+  return top + (tv ? vchBillsHtml_(d) : `<div style="grid-column:1/-1">${vchBillsHtml_(d)}</div>`) +
+    fld('Amount ₹', `<input data-r="a" data-c="amt" type="number" step="any" value="${d.amount}" oninput="vchDraft_.amount=this.value" ${tv ? `style="width:170px;" onkeydown="${nx}"` : inp}>`) +
+    fld('Against bill no. (optional)', `<input value="${escapeHtml(d.against || '')}" oninput="vchDraft_.against=this.value" ${tv ? `onkeydown="${nx}"` : inp}>`);
+}
+function vchTail_(d, tv){            // after a gap: Narration, then Mode (+ cheque / UTR reference)
+  const fld = tv ? (l, h)=>`<div class="tv-field"><label>${l}</label>${h}</div>` : (l, h)=>`<div style="margin-top:8px;"><label style="font-size:13px;font-weight:600;">${l}</label>${h}</div>`;
+  const inp = tv ? '' : 'style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"';
+  let h = `<div style="height:22px;border-bottom:1px dashed #c9d6e4;margin-bottom:10px;"></div>`;
+  h += tv ? fld('Narration', `<textarea rows="1" class="tv-nar" style="flex:1;max-width:620px;" oninput="vchDraft_.narration=this.value">${escapeHtml(d.narration || '')}</textarea>`) : fld('Narration', `<textarea rows="2" oninput="vchDraft_.narration=this.value" ${inp}>${escapeHtml(d.narration || '')}</textarea>`);
+  if(d.kind === 'payment' || d.kind === 'receipt'){
+    h += fld('Mode', `<select onchange="vchModeChg_(this.value)" ${inp}>${VCH_MODES_.map(m=>`<option ${d.mode === m ? 'selected' : ''}>${m}</option>`).join('')}</select>`);
+    h += fld('Cheque / UTR / reference', `<input value="${escapeHtml(d.ref || '')}" oninput="vchDraft_.ref=this.value" ${inp}>`);
+  }
+  return h + '<div id="vchMsg"></div>';
+}
 function vchFormTally_(){
   const d = vchDraft_, ov = document.getElementById('vchOv'); if(!ov) return;
-  const fld = (l, h)=>`<div class="tv-field"><label>${l}</label>${h}</div>`;
-  const dl = `<datalist id="vchLedgerList">${acctParties.map(p=>`<option value="${escapeHtml(p.name)}">`).join('')}${COMMON_LEDGERS_.map(n=>`<option value="${n}">`).join('')}</datalist>`;
-  let body;
-  if(d.kind === 'journal'){
-    const dr = d.lines.reduce((t, l)=>t + (Number(l.dr) || 0), 0), cr = d.lines.reduce((t, l)=>t + (Number(l.cr) || 0), 0), diff = Math.round((dr - cr) * 100) / 100;
-    body = `<div class="tv-grid"><table class="tv-tbl" id="tvJ" onkeydown="tvEnter_(event)"><thead><tr><th style="width:40px;">Dr/Cr</th><th>Particulars (Ledger / Party)</th><th style="width:150px;text-align:right;">Debit</th><th style="width:150px;text-align:right;">Credit</th><th></th></tr></thead><tbody>` +
-      d.lines.map((l, i)=>`<tr><td style="text-align:center;font-weight:700;">${Number(l.cr) > 0 && !(Number(l.dr) > 0) ? 'Cr' : 'Dr'}</td>
-        <td><input data-r="${i}" data-c="ledger" list="vchLedgerList" value="${escapeHtml(l.ledger)}" oninput="vchDraft_.lines[${i}].ledger=this.value" onchange="vchDraft_.lines[${i}].ledger=this.value;tvFocusNext_={r:${i},c:'dr'};vchForm_()">${(l.ledger && !ledgerGroupOf_(l.ledger)) ? `<select style="margin-top:2px;font-size:12px;" onchange="vchDraft_.lines[${i}].grp=this.value"><option value="">Account type?</option>${VCH_GROUPS_.concat([['asset','Other asset'],['liab','Other liability']]).map(g=>`<option value="${g[0]}" ${l.grp === g[0] ? 'selected' : ''}>${g[1]}</option>`).join('')}</select>` : ''}</td>
-        <td><input data-r="${i}" data-c="dr" type="number" step="any" value="${l.dr}" style="text-align:right;" oninput="vchDraft_.lines[${i}].dr=this.value;if(this.value)vchDraft_.lines[${i}].cr='';vchTot_()"></td>
-        <td><input data-r="${i}" data-c="cr" type="number" step="any" value="${l.cr}" style="text-align:right;" oninput="vchDraft_.lines[${i}].cr=this.value;if(this.value)vchDraft_.lines[${i}].dr='';vchTot_()"></td>
-        <td style="width:30px;text-align:center;">${d.lines.length > 2 ? `<button class="x" onclick="vchDraft_.lines.splice(${i},1);vchForm_()">✕</button>` : ''}</td></tr>`).join('') +
-      `</tbody></table></div><div style="margin-top:6px;"><button class="btn-pill ghost" onclick="tvFocusNext_={r:vchDraft_.lines.length,c:'ledger'};vchDraft_.lines.push({ledger:'',dr:'',cr:''});vchForm_()">＋ Add line</button></div>
-       <div id="vchTot" style="margin-top:8px;font-weight:700;">Debit ${inr_(dr)} · Credit ${inr_(cr)} ${diff ? `<span style="color:#c0392b;">· Difference ${inr_(Math.abs(diff))}</span>` : '<span style="color:#1e8449;">· Balanced ✓</span>'}</div>`;
-  } else if(d.kind === 'contra'){
-    const accSel = (k)=>`<select onchange="vchDraft_.${k}=this.value">${['Cash', 'Bank'].map(a=>`<option ${d[k] === a ? 'selected' : ''}>${a}</option>`).join('')}</select>`;
-    body = fld('From account (money goes out)', accSel('fromAcc')) + fld('To account (money comes in)', accSel('toAcc')) +
-      fld('Amount ₹', `<input data-tvstart="1" type="number" step="any" style="width:170px;" value="${d.amount}" oninput="vchDraft_.amount=this.value">`) +
-      fld('Cheque / reference', `<input value="${escapeHtml(d.ref || '')}" oninput="vchDraft_.ref=this.value">`) +
-      '<div class="subtle" style="font-size:12px;">Contra is a transfer between Cash and Bank, for example cash deposited in the bank.</div>';
-  } else {
-    const nx = "if(event.key==='Enter'){event.preventDefault();const a=[...document.querySelectorAll('.tv-form input,.tv-form select,.tv-form textarea')];const j=a.indexOf(this);if(a[j+1])a[j+1].focus();}";
-    body = fld(d.kind === 'payment' ? 'Paid to (Account)' : 'Received from (Account)', `<input data-tvstart="1" list="vchLedgerList" style="flex:1;max-width:460px;font-size:16px;font-weight:700;" value="${escapeHtml(d.party)}" oninput="vchDraft_.party=this.value" onchange="vchDraft_.party=this.value;vchDraft_.alloc={};tvFocusNext_={r:'a',c:'amt'};vchForm_();vchChkParty_()" onkeydown="${nx}">`) +
-      vchBillsHtml_(d) +
-      fld('Amount ₹', `<input data-r="a" data-c="amt" type="number" step="any" style="width:170px;" value="${d.amount}" oninput="vchDraft_.amount=this.value" onkeydown="${nx}">`) +
-      fld('Mode', `<select onchange="vchDraft_.mode=this.value">${VCH_MODES_.map(m=>`<option ${d.mode === m ? 'selected' : ''}>${m}</option>`).join('')}</select>`) +
-      fld('Cheque / UTR / reference', `<input value="${escapeHtml(d.ref || '')}" oninput="vchDraft_.ref=this.value" onkeydown="${nx}">`) +
-      fld('Against bill no.', `<input value="${escapeHtml(d.against || '')}" oninput="vchDraft_.against=this.value" onkeydown="${nx}">`);
-  }
-  body = dl + body + fld('Narration', `<textarea rows="1" class="tv-nar" style="flex:1;max-width:620px;" oninput="vchDraft_.narration=this.value">${escapeHtml(d.narration || '')}</textarea>`) + '<div id="vchMsg"></div>';
+  const body = vchDl_() + vchBody_(d, true) + vchTail_(d, true);
   ov.innerHTML = tvWindow_({
     kind:d.kind, edit:acctVouchers.some(x=>x.id === d.id), typeLabel:VCH_LABEL_[d.kind].toUpperCase(),
     noHtml:`<input style="width:150px;" value="${escapeHtml(d.no)}" maxlength="20" oninput="vchDraft_.no=this.value.trim()" ${vnAttr_(d.kind)}>`,
@@ -8498,44 +8597,26 @@ function vchFormTally_(){
 function vchForm_(){
   const d = vchDraft_, ov = document.getElementById('vchOv'); if(!ov) return;
   if(ov.classList.contains('tv')) return vchFormTally_();
-  const inp = 'style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"', fld = (l, h, full)=>`<div style="${full ? 'grid-column:1/-1;' : ''}"><label style="font-size:13px;font-weight:600;">${l}</label>${h}</div>`;
-  const dl = `<datalist id="vchLedgerList">${acctParties.map(p=>`<option value="${escapeHtml(p.name)}">`).join('')}${COMMON_LEDGERS_.map(n=>`<option value="${n}">`).join('')}</datalist>`;
-  let body;
-  if(d.kind === 'journal'){
-    const dr = d.lines.reduce((t, l)=>t + (Number(l.dr) || 0), 0), cr = d.lines.reduce((t, l)=>t + (Number(l.cr) || 0), 0), diff = Math.round((dr - cr) * 100) / 100;
-    body = `<div style="margin-top:10px;"><b>Entries</b></div>` + d.lines.map((l, i)=>`<div style="display:flex;gap:6px;margin-top:6px;align-items:center;">
-        <div style="flex:2;"><input list="vchLedgerList" placeholder="Ledger / party" value="${escapeHtml(l.ledger)}" oninput="vchDraft_.lines[${i}].ledger=this.value" onchange="vchDraft_.lines[${i}].ledger=this.value;vchForm_()" style="width:100%;padding:9px;border:1px solid #d7e3ee;border-radius:8px;">${(l.ledger && !ledgerGroupOf_(l.ledger)) ? `<select style="margin-top:2px;font-size:12px;" onchange="vchDraft_.lines[${i}].grp=this.value"><option value="">Account type?</option>${VCH_GROUPS_.concat([['asset','Other asset'],['liab','Other liability']]).map(g=>`<option value="${g[0]}" ${l.grp === g[0] ? 'selected' : ''}>${g[1]}</option>`).join('')}</select>` : ''}</div>
-        <input type="number" step="any" placeholder="Debit" value="${l.dr}" oninput="vchDraft_.lines[${i}].dr=this.value;if(this.value)vchDraft_.lines[${i}].cr='';vchTot_()" style="flex:1;min-width:0;padding:9px;border:1px solid #d7e3ee;border-radius:8px;">
-        <input type="number" step="any" placeholder="Credit" value="${l.cr}" oninput="vchDraft_.lines[${i}].cr=this.value;if(this.value)vchDraft_.lines[${i}].dr='';vchTot_()" style="flex:1;min-width:0;padding:9px;border:1px solid #d7e3ee;border-radius:8px;">
-        ${d.lines.length > 2 ? `<button class="btn-pill ghost" onclick="vchDraft_.lines.splice(${i},1);vchForm_()">✕</button>` : ''}</div>`).join('') +
-      `<button class="btn-pill ghost" style="margin-top:8px;" onclick="vchDraft_.lines.push({ledger:'',dr:'',cr:''});vchForm_()">＋ Add line</button>
-       <div id="vchTot" style="margin-top:8px;font-weight:700;">Debit ${inr_(dr)} · Credit ${inr_(cr)} ${diff ? `<span style="color:#c0392b;">· Difference ${inr_(Math.abs(diff))}</span>` : '<span style="color:#1e8449;">· Balanced ✓</span>'}</div>`;
-  } else if(d.kind === 'contra'){
-    const accSel = (k)=>`<select onchange="vchDraft_.${k}=this.value" ${inp}>${['Cash', 'Bank'].map(a=>`<option ${d[k] === a ? 'selected' : ''}>${a}</option>`).join('')}</select>`;
-    body = fld('From account', accSel('fromAcc')) + fld('To account', accSel('toAcc')) + fld('Amount ₹', `<input type="number" step="any" value="${d.amount}" oninput="vchDraft_.amount=this.value" ${inp}>`) + fld('Cheque / reference', `<input value="${escapeHtml(d.ref || '')}" oninput="vchDraft_.ref=this.value" ${inp}>`);
-  } else {
-    body = `${fld(d.kind === 'payment' ? 'Paid to' : 'Received from', `<input list="vchLedgerList" value="${escapeHtml(d.party)}" oninput="vchDraft_.party=this.value" onchange="vchDraft_.party=this.value;vchDraft_.alloc={};vchForm_();vchChkParty_()" ${inp}>`, true)}
-      <div style="grid-column:1/-1">${vchBillsHtml_(d)}</div>
-      ${fld('Amount ₹', `<input type="number" step="any" value="${d.amount}" oninput="vchDraft_.amount=this.value" ${inp}>`)}
-      ${fld('Mode', `<select onchange="vchDraft_.mode=this.value" ${inp}>${VCH_MODES_.map(m=>`<option ${d.mode === m ? 'selected' : ''}>${m}</option>`).join('')}</select>`)}
-      ${fld('Cheque / UTR / reference', `<input value="${escapeHtml(d.ref || '')}" oninput="vchDraft_.ref=this.value" ${inp}>`)}
-      ${fld('Against bill no. (optional)', `<input value="${escapeHtml(d.against || '')}" oninput="vchDraft_.against=this.value" ${inp}>`)}`;
-  }
-  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:94vh;overflow:auto;padding:16px;">${dl}
+  const inp = 'style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"', fld = (l, h)=>`<div><label style="font-size:13px;font-weight:600;">${l}</label>${h}</div>`;
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:94vh;overflow:auto;padding:16px;">${vchDl_()}
     <h3 style="margin:0 0 10px;color:#0288D1;">${acctVouchers.some(x=>x.id === d.id) ? 'Edit' : 'New'} ${VCH_LABEL_[d.kind]}</h3>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
       ${fld('Voucher no.', `<input value="${escapeHtml(d.no)}" maxlength="20" oninput="vchDraft_.no=this.value.trim()" ${vnAttr_(d.kind)} ${inp}>`)}
       ${fld('Date', `<input type="date" value="${d.date}" onchange="vchDraft_.date=this.value" ${inp}>`)}
-      ${d.kind === 'journal' ? '' : body}
-    </div>${d.kind === 'journal' ? body : ''}
-    <div style="margin-top:8px;"><label style="font-size:13px;font-weight:600;">Narration</label><textarea rows="2" oninput="vchDraft_.narration=this.value" ${inp}>${escapeHtml(d.narration || '')}</textarea></div>
-    <div id="vchMsg"></div>
+      ${d.kind === 'journal' ? '' : vchBody_(d, false)}
+    </div>${d.kind === 'journal' ? vchBody_(d, false) : ''}
+    ${vchTail_(d, false)}
     <div style="display:flex;gap:8px;margin-top:10px;"><button class="primary" style="flex:1;" onclick="vchSaveDraft_()">💾 Save</button><button class="secondary" style="flex:1;" onclick="document.getElementById('vchOv').remove()">Cancel</button></div></div>`;
 }
 function vchTot_(){
   const d = vchDraft_, el = document.getElementById('vchTot'); if(!el) return;
-  const dr = d.lines.reduce((t, l)=>t + (Number(l.dr) || 0), 0), cr = d.lines.reduce((t, l)=>t + (Number(l.cr) || 0), 0), diff = Math.round((dr - cr) * 100) / 100;
+  const [dr, cr] = vjSum_(-1), diff = r2_(dr - cr);
   el.innerHTML = `Debit ${inr_(dr)} · Credit ${inr_(cr)} ${diff ? `<span style="color:#c0392b;">· Difference ${inr_(Math.abs(diff))}</span>` : '<span style="color:#1e8449;">· Balanced ✓</span>'}`;
+  d.lines.forEach((l, i)=>{                      // show the automatic balancing amounts
+    const a = document.getElementById('vjD' + i), b = document.getElementById('vjC' + i), s = document.getElementById('vjS' + i);
+    if(a && document.activeElement !== a) a.value = l.dr; if(b && document.activeElement !== b) b.value = l.cr;
+    if(s){ const x = vjSide_(l); s.textContent = x; s.style.background = x === 'Dr' ? '#1656A6' : '#B45309'; }
+  });
 }
 function vchSaveDraft_(){
   const d = vchDraft_, msg = document.getElementById('vchMsg'), err = m=>{ msg.innerHTML = `<div class="msg err">${m}</div>`; };
@@ -8543,6 +8624,7 @@ function vchSaveDraft_(){
   if(!d.no) return err('Please enter the voucher number.');
   if(acctVouchers.some(x=>x.id !== d.id && x.kind === d.kind && x.no === d.no)) return err('This number is already used.');
   if(d.kind === 'journal'){
+    d.lines.forEach(l=>{ delete l.auto; });
     const ls = d.lines.filter(l=>String(l.ledger || '').trim() || Number(l.dr) || Number(l.cr));
     if(ls.length < 2) return err('A journal needs at least two lines.');
     if(ls.some(l=>!String(l.ledger || '').trim() || (!(Number(l.dr) > 0) && !(Number(l.cr) > 0)))) return err('Every line needs a ledger and an amount.');
@@ -8555,8 +8637,11 @@ function vchSaveDraft_(){
     }
     finSaveSettings_();
     d.lines = ls.map(l=>({ ledger:l.ledger.trim(), dr:Number(l.dr) || 0, cr:Number(l.cr) || 0 }));
+    if(ls.some(l=>(Number(l.dr) > 0) && (Number(l.cr) > 0))) return err('A line can be either Debit or Credit, not both.');
   } else if(d.kind === 'contra'){
-    if(!d.fromAcc || !d.toAcc || d.fromAcc === d.toAcc) return err('Choose two different accounts (Cash and Bank).');
+    d.fromAcc = String(d.fromAcc || '').trim(); d.toAcc = String(d.toAcc || '').trim();
+    if(!d.fromAcc || !d.toAcc || d.fromAcc.toLowerCase() === d.toAcc.toLowerCase()) return err('Choose two different accounts (Cash / Bank).');
+    if(!vchIsCb_(d.fromAcc) || !vchIsCb_(d.toAcc)) return err('Contra is only between Cash / Bank ledgers. Create the bank ledger with ＋ New ledger (Under: Bank Accounts).');
     if(!(Number(d.amount) > 0)) return err('Please enter the amount.');
     d.amount = Number(d.amount); d.party = d.fromAcc + ' → ' + d.toAcc; d.alloc = [];
   } else {
@@ -8565,6 +8650,9 @@ function vchSaveDraft_(){
     if(!(Number(d.amount) > 0) && asum > 0) d.amount = asum;
     if(!(Number(d.amount) > 0)) return err('Please enter the amount.');
     d.amount = Number(d.amount); d.party = d.party.trim();
+    d.acc = String(d.acc || '').trim() || vchAcc_(d)[0];
+    if(!vchIsCb_(d.acc)) return err('"' + d.acc + '" is not a Cash / Bank ledger. Choose one from the list, or create it with ＋ New ledger (Under: Bank Accounts).');
+    if(d.acc.toLowerCase() === d.party.toLowerCase()) return err('The party and the Cash / Bank account cannot be the same.');
     if(asum > d.amount + 0.005) return err('Settled bills (' + inr_(asum) + ') are more than the amount (' + inr_(d.amount) + ').');
     const pend = vchBillsFor_(d), arr = [];
     for(const invId of Object.keys(am)){
@@ -8662,12 +8750,12 @@ function finEntriesRaw_(){      // every sale / purchase / voucher turned into p
     if(!v || v.status === 'cancelled') return;
     ctx = { type:VCH_LABEL_[v.kind] || v.kind, no:v.no, note:v.narration || v.party || '' };
     const d = v.date;
-    if(v.kind === 'journal' || (v.kind !== 'contra' && (v.lines || []).some(l=>l.ledger))){
+    if(v.kind === 'journal'){
       (v.lines || []).forEach(l=>{ const g = ledgerGroupOf_(l.ledger) || l.grp || 'iexp'; push(d, l.ledger, g, Number(l.dr) || 0, Number(l.cr) || 0); });
       return;
     }
-    if(v.kind === 'contra'){ const nm = a=>/^cash$/i.test(a) ? ['Cash', 'cash'] : ['Bank', 'bank'], a1 = nm(v.fromAcc), a2 = nm(v.toAcc), x = Number(v.amount) || 0; push(d, a2[0], a2[1], x, 0); push(d, a1[0], a1[1], 0, x); return; }
-    const amt = Number(v.amount) || 0, mode = /^cash$/i.test(v.mode || '') ? ['Cash', 'cash'] : ['Bank', 'bank'];
+    if(v.kind === 'contra'){ const nm = a=>{ const g = ledgerGroupOf_(a); return g === 'cash' || /^cash$/i.test(a) ? [a || 'Cash', 'cash'] : [a || 'Bank', 'bank']; }, a1 = nm(v.fromAcc), a2 = nm(v.toAcc), x = Number(v.amount) || 0; push(d, a2[0], a2[1], x, 0); push(d, a1[0], a1[1], 0, x); return; }
+    const amt = Number(v.amount) || 0, mode = vchAcc_(v);
     const g = ledgerGroupOf_(v.party) || (v.kind === 'payment' ? 'iexp' : 'iinc');
     if(v.kind === 'receipt'){ push(d, mode[0], mode[1], amt, 0); push(d, v.party, g, 0, amt); }
     else { push(d, mode[0], mode[1], 0, amt); push(d, v.party, g, amt, 0); }
@@ -8924,7 +9012,7 @@ function lgSave_(){
 }
 function tvCreateLedger_(){
   if(document.getElementById('acctOv') && acctDraft_) ledgerForm_({ name:acctDraft_.partyName || '', kind:acctDraft_.kind, after:p=>{ acctDraft_.partyName = p.name; acctPickParty_(p.name); } });
-  else if(document.getElementById('vchOv') && vchDraft_) ledgerForm_({ name:vchDraft_.party || '', kind:vchDraft_.kind === 'payment' ? 'purchase' : 'sale', after:p=>{ if(vchDraft_.kind === 'contra') vchForm_(); else vgPut_(p.name); } });
+  else if(document.getElementById('vchOv') && vchDraft_) ledgerForm_({ name:vchDraft_.party || '', kind:vchDraft_.kind === 'payment' ? 'purchase' : 'sale', after:p=>{ vchDraft_.party = p.name; vchDraft_.alloc = {}; vchForm_(); } });
   else ledgerForm_({});
 }
 function tvCreate_(){
@@ -8982,7 +9070,7 @@ function tvEnter_(e){
   if(i < 0) return;
   if(i < els.length - 1){ els[i + 1].focus(); try{ if(els[i + 1].select) els[i + 1].select(); }catch(x){} return; }
   if(tbl.id === 'tvTbl'){ tvFocusNext_ = { r:acctDraft_.lines.length, c:'desc' }; acctAddLine_(); }
-  else { tvFocusNext_ = { r:vchDraft_.lines.length, c:'ledger' }; vchDraft_.lines.push({ ledger:'', dr:'', cr:'' }); vchForm_(); }
+  else { tvFocusNext_ = { r:vchDraft_.lines.length, c:'ledger' }; vchAddLine_(); vchForm_(); }
 }
 document.addEventListener('keydown', e=>{
   if(document.getElementById('lgOv')){
@@ -9345,7 +9433,7 @@ function acctLedgerEntries_(name){
   acctVouchers.forEach(v=>{
     if(v.status === 'cancelled') return;
     if(v.kind === 'journal'){ (v.lines || []).forEach(l=>{ if(lcL_(l.ledger) === k) E.push({ date:v.date, type:'Journal', no:v.no, note:v.narration || '', dr:Number(l.dr) || 0, cr:Number(l.cr) || 0 }); }); }
-    else if(lcL_(v.party) === k){ const a = Number(v.amount) || 0; E.push({ date:v.date, type:VCH_LABEL_[v.kind] || v.kind, no:v.no, note:[v.mode, (v.alloc || []).map(x=>x.no).join(', '), v.narration].filter(Boolean).join(' · '), dr:v.kind === 'payment' ? a : 0, cr:v.kind === 'receipt' ? a : 0 }); }
+    else if(lcL_(v.party) === k){ const a = Number(v.amount) || 0; E.push({ date:v.date, type:VCH_LABEL_[v.kind] || v.kind, no:v.no, note:[v.acc || v.mode, (v.alloc || []).map(x=>x.no).join(', '), v.narration].filter(Boolean).join(' · '), dr:v.kind === 'payment' ? a : 0, cr:v.kind === 'receipt' ? a : 0 }); }
   });
   return E.sort((a, b)=>a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 }
@@ -9530,9 +9618,9 @@ function tVoucher_(v){
   const vt = { payment:'Payment', receipt:'Receipt', journal:'Journal', contra:'Contra' }[v.kind];
   let x = '';
   if(v.kind === 'contra'){ const ca = Number(v.amount) || 0; x = tEnt_(v.toAcc || 'Bank', true, ca) + tEnt_(v.fromAcc || 'Cash', false, ca); }
-  else if(v.kind === 'journal' || (v.lines || []).some(l=>l.ledger)) (v.lines || []).forEach(l=>{ if(Number(l.dr) > 0) x += tEnt_(l.ledger, true, Number(l.dr)); if(Number(l.cr) > 0) x += tEnt_(l.ledger, false, Number(l.cr)); });
+  else if(v.kind === 'journal') (v.lines || []).forEach(l=>{ if(Number(l.dr) > 0) x += tEnt_(l.ledger, true, Number(l.dr)); if(Number(l.cr) > 0) x += tEnt_(l.ledger, false, Number(l.cr)); });
   else {
-    const amt = Number(v.amount) || 0, rec = v.kind === 'receipt', cb = /^cash$/i.test(v.mode || '') ? 'Cash' : 'Bank';
+    const amt = Number(v.amount) || 0, rec = v.kind === 'receipt', cb = vchAcc_(v)[0];
     x = tEnt_(v.party, !rec, amt, { bills:(v.alloc || []).map(a=>tBill_(a.no, 'Agst Ref', rec ? a.amount : -a.amount)).join('') }) + tEnt_(cb, rec, amt);
   }
   return tMsg_(`<VOUCHER VCHTYPE="${vt}" ACTION="Create" OBJVIEW="Accounting Voucher View"><DATE>${t8_(v.date)}</DATE><VOUCHERTYPENAME>${vt}</VOUCHERTYPENAME><VOUCHERNUMBER>${TE_(v.no)}</VOUCHERNUMBER>${v.narration ? `<NARRATION>${TE_(v.narration)}</NARRATION>` : ''}${x}</VOUCHER>`);
@@ -14967,129 +15055,6 @@ async function boRemove_(){
   };
 })();
 
-</script>
-<script>
-/* Payment / Receipt / Journal: Tally-style Dr-Cr entry */
-(function(){
-  const form0 = window.vchForm_, save0 = window.vchSaveDraft_;
-  const mine = ()=>vchDraft_ && ['payment','receipt','journal'].includes(vchDraft_.kind);
-  const n2 = x=>Math.round((Number(x)||0)*100)/100;
-  const first = d=>d.kind === 'receipt' ? 'Cr' : 'Dr', other = s=>s === 'Dr' ? 'Cr' : 'Dr';
-  let focus_ = 0, next_ = null;
-  function names(){
-    const m = new Map(), add = n=>{ const k = String(n||'').trim().toLowerCase(); if(k && !m.has(k)) m.set(k, String(n).trim()); };
-    acctParties.forEach(p=>add(p.name));
-    Object.keys(acctLedgers).forEach(k=>add(lgMeta_(k).name || k));
-    COMMON_LEDGERS_.forEach(add);
-    return [...m.values()].sort((a,b)=>a.localeCompare(b));
-  }
-  function rows(d){
-    if(d.rows) return d.rows;
-    let r = (d.lines||[]).filter(l=>l.ledger).map(l=>({ side:Number(l.dr)>0?'Dr':'Cr', ledger:l.ledger, amt:Number(l.dr)||Number(l.cr)||'' }));
-    if(!r.length) r = [{ side:first(d), ledger:d.party||'', amt:d.amount||'' }, { side:other(first(d)), ledger:d.party ? (/^cash$/i.test(d.mode) ? 'Cash' : 'Bank') : '', amt:d.amount||'' }];
-    return d.rows = r;
-  }
-  const total = (d,s)=>n2(rows(d).filter(r=>r.side===s).reduce((t,r)=>t+(Number(r.amt)||0),0));
-  function sync(d){ const r = rows(d)[0]; if(d.kind !== 'journal'){ if(d.party !== r.ledger) d.alloc = {}; d.party = r.ledger; d.amount = r.amt; } }
-  window.vgLed = function(i, v){
-    const d = vchDraft_, k = v.trim().toLowerCase(), hit = names().find(n=>n.toLowerCase()===k);
-    rows(d)[i].ledger = hit || v.trim(); focus_ = i; next_ = [i,'amt']; sync(d); vchForm_();
-    if(k && !hit) ledgerForm_({ name:v.trim(), kind:d.kind==='payment'?'purchase':'sale', after:p=>vgPut_(p.name) });
-  };
-  window.vgPut_ = function(name){
-    const r = rows(vchDraft_), i = r[focus_] ? focus_ : 0;
-    r[i].ledger = name; next_ = [i,'amt']; sync(vchDraft_); vchForm_();
-  };
-  window.vgAmt = function(i, v){
-    const d = vchDraft_, r = rows(d), side = r[i].side, f = first(d);
-    r[i].amt = v === '' ? '' : n2(v);
-    if(i === 0){
-      const opp = r.filter(x=>x.side!==side);
-      if(opp.length === 1) opp[0].amt = r[0].amt;
-    }
-    if(i > 0 || r.filter(x=>x.side!==f).length > 1){
-      /* put the balance on a later empty line, or add one */
-      const s = r[i].side, main = s === f ? other(f) : f;
-      let left = n2(total(d, main) - total(d, s));
-      const after = r.slice(i+1).filter(x=>x.side===s);
-      if(after.length){ const last = after[after.length-1]; last.amt = Math.max(0, n2((Number(last.amt)||0) + left)) || ''; }
-      else if(left > 0) r.push({ side:s, ledger:'', amt:left });
-    }
-    sync(d); next_ = r[i+1] ? [i+1,'led'] : null; setTimeout(vchForm_, 0);
-  };
-  window.vgSide = function(i, s){ rows(vchDraft_)[i].side = s; vchForm_(); };
-  window.vgAdd = function(){ const d = vchDraft_, f = first(d), s = d.kind==='journal' && total(d,'Dr') < total(d,'Cr') ? 'Dr' : other(f); const left = Math.abs(n2(total(d,'Dr')-total(d,'Cr'))); rows(d).push({ side:s, ledger:'', amt:left||'' }); next_ = [rows(d).length-1,'led']; vchForm_(); };
-  window.vgDel = function(i){ rows(vchDraft_).splice(i,1); focus_ = 0; vchForm_(); };
-  function body(d){
-    const r = rows(d), e = escapeHtml, box = 'padding:7px;border:1px solid #bcd0e0;border-radius:4px;box-sizing:border-box;';
-    const enter = "if(event.key==='Enter'){event.preventDefault();this.blur();}";
-    const fld = (l,c)=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap;"><label style="width:130px;margin:0;font-size:13px;">${l}</label>${c}</div>`;
-    let h = `<datalist id="vgList">${names().map(n=>`<option value="${e(n)}">`).join('')}</datalist>
-    <div style="display:flex;gap:6px;font-weight:700;border-bottom:1px solid #999;padding:4px 0;"><span style="width:56px;">Dr/Cr</span><span style="flex:1;">Particulars</span><span style="width:110px;text-align:right;">Debit</span><span style="width:110px;text-align:right;">Credit</span><span style="width:26px;"></span></div>`;
-    r.forEach((x,i)=>{
-      const amt = `<input id="vg_amt${i}" type="number" step="any" value="${x.amt}" style="${box}width:110px;text-align:right;" onfocus="this.select()" onchange="vgAmt(${i},this.value)" onkeydown="${enter}">`, gap = '<span style="width:110px;"></span>';
-      h += `<div style="display:flex;gap:6px;align-items:center;margin:5px 0;">
-      <select style="${box}width:56px;" ${d.kind==='journal'?'':'disabled'} onchange="vgSide(${i},this.value)"><option ${x.side==='Dr'?'selected':''}>Dr</option><option ${x.side==='Cr'?'selected':''}>Cr</option></select>
-      <input id="vg_led${i}" ${i===0?"data-tvstart=\"1\"":""} list="vgList" value="${e(x.ledger)}" placeholder="Ledger chuniye / naya likhiye" style="${box}flex:1;min-width:0;font-weight:700;" onfocus="this.select()" onchange="vgLed(${i},this.value)">
-      ${x.side==='Dr' ? amt+gap : gap+amt}
-      <span style="width:26px;">${r.length>2 && i>0 ? `<button type="button" onclick="vgDel(${i})">✕</button>` : ''}</span></div>`;
-    });
-    const dr = total(d,'Dr'), cr = total(d,'Cr');
-    h += `<button type="button" class="btn-pill ghost" onclick="vgAdd()">＋ Add line</button>
-    <div style="display:flex;gap:6px;justify-content:flex-end;font-weight:700;border-top:1px solid #999;margin-top:6px;padding-top:4px;${dr===cr?'':'color:#c0392b;'}"><span style="width:110px;text-align:right;">${inr_(dr)}</span><span style="width:110px;text-align:right;">${inr_(cr)}</span><span style="width:26px;"></span></div>`;
-    if(d.kind!=='journal') h += vchBillsHtml_(d);
-    h += '<div style="margin-top:28px;">' + fld('Narration', `<textarea rows="1" style="${box}flex:1;" oninput="vchDraft_.narration=this.value">${e(d.narration||'')}</textarea>`);
-    if(d.kind!=='journal') h += fld('Mode', `<select style="${box}" onchange="vchDraft_.mode=this.value">${VCH_MODES_.map(m=>`<option ${d.mode===m?'selected':''}>${m}</option>`).join('')}</select>`)
-      + fld('Cheque / UTR no.', `<input style="${box}" value="${e(d.ref||'')}" oninput="vchDraft_.ref=this.value">`)
-      + fld('Against bill no.', `<input style="${box}" value="${e(d.against||'')}" oninput="vchDraft_.against=this.value">`);
-    return h + '</div><div id="vchMsg"></div>';
-  }
-  window.vchForm_ = function(){
-    if(!mine()) return form0.apply(this, arguments);
-    const d = vchDraft_, ov = document.getElementById('vchOv'); if(!ov) return;
-    const no = `<input style="width:160px;" value="${escapeHtml(d.no)}" maxlength="20" oninput="vchDraft_.no=this.value.trim()" ${vnAttr_(d.kind)}>`;
-    const dt = `<input type="date" value="${d.date}" onchange="vchDraft_.date=this.value">`;
-    const edit = acctVouchers.some(x=>x.id===d.id);
-    if(ov.classList.contains('tv')) ov.innerHTML = tvWindow_({ kind:d.kind, edit, typeLabel:VCH_LABEL_[d.kind].toUpperCase(), noHtml:no, dateHtml:dt, body:body(d) });
-    else ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:94vh;overflow:auto;padding:12px;"><h3 style="margin:0 0 8px;color:#0288D1;">${edit?'Edit':'New'} ${VCH_LABEL_[d.kind]}</h3><div style="display:flex;gap:8px;margin-bottom:8px;">${no}${dt}</div>${body(d)}<div style="display:flex;gap:8px;margin-top:10px;"><button class="primary" style="flex:1;" onclick="vchSaveDraft_()">💾 Save</button><button class="secondary" style="flex:1;" onclick="document.getElementById('vchOv').remove()">Cancel</button></div></div>`;
-    if(next_){ const [i,c] = next_; next_ = null; const el = document.getElementById('vg_'+c+i); if(el){ el.focus(); focus_ = i; } }
-  };
-  window.vchSaveDraft_ = function(){
-    if(!mine()) return save0.apply(this, arguments);
-    const d = vchDraft_, err = m=>{ document.getElementById('vchMsg').innerHTML = `<div class="msg err">${m}</div>`; };
-    if(!d.date) return err('Please choose the date.');
-    if(!d.no) return err('Please enter the voucher number.');
-    if(acctVouchers.some(x=>x.id!==d.id && x.kind===d.kind && x.no===d.no)) return err('This number is already used.');
-    const r = rows(d).filter(x=>x.ledger || Number(x.amt));
-    if(r.length < 2) return err('Kam se kam do ledger chahiye.');
-    if(r.some(x=>!x.ledger || !(Number(x.amt)>0))) return err('Har line mein ledger aur amount bhariye.');
-    const unknown = r.find(x=>!names().some(n=>n.toLowerCase()===x.ledger.toLowerCase()));
-    if(unknown) return err('Pehle ledger banaiye: ' + escapeHtml(unknown.ledger));
-    const sum = s=>n2(r.filter(x=>x.side===s).reduce((t,x)=>t+Number(x.amt),0));
-    if(sum('Dr') !== sum('Cr')) return err('Debit aur Credit barabar hone chahiye.');
-    const out = Object.assign({}, d); delete out.rows; delete out.grp;
-    out.lines = r.map(x=>({ ledger:x.ledger, dr:x.side==='Dr'?Number(x.amt):0, cr:x.side==='Cr'?Number(x.amt):0 }));
-    if(d.kind !== 'journal'){
-      const main = r.filter(x=>x.side===first(d));
-      if(main.length !== 1) return err(d.kind==='payment' ? 'Payment mein ek hi Debit ledger rakhiye.' : 'Receipt mein ek hi Credit ledger rakhiye.');
-      out.party = main[0].ledger; out.amount = Number(main[0].amt);
-      const am = d.alloc||{}, pend = vchBillsFor_(out), arr = [];
-      for(const id of Object.keys(am)){
-        const b = pend.find(x=>x.inv.id===id), a = Number(am[id])||0; if(!(a>0)) continue;
-        if(!b || a > b.pending+0.005) return err('Bill settle ka amount pending se zyada hai.');
-        arr.push({ invId:id, no:b.inv.no, amount:n2(a) });
-      }
-      if(n2(arr.reduce((t,a)=>t+a.amount,0)) > out.amount) return err('Settle kiye bill voucher amount se zyada hain.');
-      out.alloc = arr;
-    }
-    const i = acctVouchers.findIndex(x=>x.id===out.id);
-    if(i>=0) acctVouchers[i] = out; else acctVouchers.push(out);
-    if(!vchSave_()) return;
-    acctSave_();
-    try{ logActivity((i>=0?'Edited ':'New ')+VCH_LABEL_[out.kind], `${out.no} · ${out.party||''} · ${inr_(vchAmount_(out))}`); }catch(e){}
-    document.getElementById('vchOv').remove(); render();
-  };
-})();
 </script>
 </body>
 </html>
