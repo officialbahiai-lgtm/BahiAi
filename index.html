@@ -2070,7 +2070,7 @@ async function bigHydrate_(){
   if(!keys.length) return false;
   const setters = {
     ssa_acctInvoices:v=>{ acctInvoices = v; }, ssa_acctParties:v=>{ acctParties = v; }, ssa_stockItems:v=>{ stockItems = v; },
-    ssa_stockGroups:v=>{ stockGroups = v; }, ssa_acctVouchers:v=>{ acctVouchers = v; },
+    ssa_stockGroups:v=>{ stockGroups = v; }, ssa_acctVouchers:v=>{ acctVouchers = v; }, ssa_acctProd:v=>{ acctProd = v; },
     ssa_acctLedgers:v=>{ acctLedgers = v || {}; }, ssa_acctOpening:v=>{ acctOpening = v || {}; }, ssa_acctNumbering:v=>{ acctNumbering = v || {}; }
   };
   let changed = false;
@@ -2705,12 +2705,16 @@ window.addEventListener('appinstalled', ()=>{ deferredInstallPrompt_ = null; });
 
 function appShareUrl_(){ return location.href.split('#')[0].split('?')[0]; }
 function appShareLic_(){ return String((bizProfile && bizProfile.licenseId) || '').trim(); }
+const PLAY_STORE_URL_ = '';   // when the app is live on the Play Store, paste its link here once, e.g. 'https://play.google.com/store/apps/details?id=com.example.bahiai'
+function appPublicUrl_(){ return PLAY_STORE_URL_ || (/^https?:/.test(location.protocol) ? appShareUrl_() : 'https://officialbahiai-lgtm.github.io/BahiAi/'); }
 function appShareText_(){
-  const L = appShareLic_();
-  return BT_(`${COMPANY_NAME} (BahiAi) app:\n\n1) Download "BahiAi" from the Google Play Store.\n2) Login with your Google account.\n3) Tap "Join" and enter this License ID:\n${L}\n   (Staff: Join as staff · Customer: Join as customer)\n4) You can start after the owner approves you.`,
-    `${COMPANY_NAME} (BahiAi) ऐप:\n\n1) Google Play Store से "BahiAi" डाउनलोड करें।\n2) अपने Google अकाउंट से लॉगिन करें।\n3) "Join / जुड़ें" दबाकर यह लाइसेंस आईडी डालें:\n${L}\n   (स्टाफ: Join as staff · कस्टमर: Join as customer)\n4) मालिक के अप्रूव करने के बाद आप ऐप चला सकते हैं।`);
+  const L = appShareLic_(), U = appPublicUrl_();
+  return PLAY_STORE_URL_
+    ? BT_(`${COMPANY_NAME} (BahiAi) app:\n\n1) Download "BahiAi" from the Google Play Store:\n${U}\n2) Login with your Google account.\n3) Tap "Join" and enter this License ID:\n${L}\n   (Staff: Join as staff · Customer: Join as customer)\n4) You can start after the owner approves you.`,
+        `${COMPANY_NAME} (BahiAi) ऐप:\n\n1) Google Play Store से "BahiAi" डाउनलोड करें:\n${U}\n2) अपने Google अकाउंट से लॉगिन करें।\n3) "Join / जुड़ें" दबाकर यह लाइसेंस आईडी डालें:\n${L}\n   (स्टाफ: Join as staff · कस्टमर: Join as customer)\n4) मालिक के अप्रूव करने के बाद आप ऐप चला सकते हैं।`)
+    : BT_(`${COMPANY_NAME} (BahiAi) app:\n\n1) Open this link in Chrome:\n${U}\n2) Tap the ⋮ menu → "Install app" (or "Add to Home screen").\n3) Login with your Google account.\n4) Tap "Join" and enter this License ID:\n${L}\n   (Staff: Join as staff · Customer: Join as customer)\n5) You can start after the owner approves you.`,
+        `${COMPANY_NAME} (BahiAi) ऐप:\n\n1) यह लिंक Chrome में खोलें:\n${U}\n2) ⋮ मेन्यू → "Install app" (या "Add to Home screen") दबाएं।\n3) अपने Google अकाउंट से लॉगिन करें।\n4) "Join / जुड़ें" दबाकर यह लाइसेंस आईडी डालें:\n${L}\n   (स्टाफ: Join as staff · कस्टमर: Join as customer)\n5) मालिक के अप्रूव करने के बाद आप ऐप चला सकते हैं।`);
 }
-
 function openShareApp(){
   const old = document.getElementById('shareAppOverlay');
   if(old) old.remove();
@@ -2731,7 +2735,7 @@ function openShareApp(){
       ${btn('shareAppWa', '#25D366', '#063', t('share_app_wa'))}
       ${navigator.share ? btn('shareAppOther', '#1656A6', '#fff', t('share_app_other')) : ''}
       ${btn('shareAppCopy', '#EAF1FB', '#1656A6', BT_('📋 Copy License ID + steps','📋 लाइसेंस आईडी + स्टेप्स कॉपी करें'))}
-      <div style="font-size:12px;color:#7e8896;margin-top:4px;">${BT_('They download the app from the Play Store, log in with Google, tap Join and enter this ID. You approve them in the app. No link is shared.','वे Play Store से ऐप डाउनलोड करें, Google से लॉगिन करें, Join दबाकर यह आईडी डालें। आप ऐप में उन्हें अप्रूव करेंगे। कोई लिंक शेयर नहीं होता।')}</div>` :
+      <div style="font-size:12px;color:#7e8896;margin-top:4px;">${BT_('They install the app from the link (Play Store link once it is live), log in with Google, tap Join and enter this ID. You approve them in the app.','वे लिंक से ऐप इंस्टॉल करें (Play Store पर आने के बाद उसका लिंक), Google से लॉगिन करें, Join दबाकर यह आईडी डालें। आप ऐप में उन्हें अप्रूव करेंगे।')}</div>` :
       `<div class="msg err">${BT_('Only the owner can share the License ID.','सिर्फ़ मालिक लाइसेंस आईडी शेयर कर सकता है।')}</div>`}
     </div>`;
   document.body.appendChild(ov);
@@ -8118,7 +8122,7 @@ async function dataPull_(){
   if(!sb || !navigator.onLine || !sbFirmId_() || Date.now() - dataPulledAt_ < 20000) return false;
   dataPulledAt_ = Date.now();
   let changed = false;
-  const defs = [['acctInvoices', v=>{ acctInvoices = v; }], ['acctParties', v=>{ acctParties = v; }], ['stockItems', v=>{ stockItems = v; }], ['stockGroups', v=>{ stockGroups = v; }], ['acctNumbering', v=>{ acctNumbering = v; }], ['acctVouchers', v=>{ acctVouchers = v; }], ['acctLedgers', v=>{ acctLedgers = v || {}; }], ['acctOpening', v=>{ acctOpening = v || {}; }]];
+  const defs = [['acctInvoices', v=>{ acctInvoices = v; }], ['acctParties', v=>{ acctParties = v; }], ['stockItems', v=>{ stockItems = v; }], ['stockGroups', v=>{ stockGroups = v; }], ['acctNumbering', v=>{ acctNumbering = v; }], ['acctVouchers', v=>{ acctVouchers = v; }], ['acctProd', v=>{ acctProd = v; }], ['acctLedgers', v=>{ acctLedgers = v || {}; }], ['acctOpening', v=>{ acctOpening = v || {}; }]];
   for(const [k, set] of defs){
     if(isKeyBusy_(k)) continue;
     const before = lsGetBig_('ssa_' + k);
@@ -8127,6 +8131,20 @@ async function dataPull_(){
     else if(!raw && before && before !== '[]' && before !== '{}'){ pushKeyInBackground_(k); }   // this device has data the cloud does not: upload it
   }
   return changed;
+}
+function prodApply_(mv, get, upto){
+  const costs = {}, byName = {}; stockItems.forEach(it=>{ byName[it.name.trim().toLowerCase()] = it; });
+  (acctProd || []).filter(p=>p && p.status !== 'cancelled' && (!upto || p.date <= upto)).sort((a, b)=>a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.no) < String(b.no) ? -1 : 1).forEach(p=>{
+    let cost = 0;
+    (p.inputs || []).forEach(r=>{
+      const q = Number(r.qty) || 0; if(!(q > 0)) return; const m = get(r.item); if(!m) return;
+      const it = byName[String(r.item).trim().toLowerCase()] || {}, oq = Number(it.openQty) || 0, orate = Number(it.openRate) || Number(it.purchaseRate) || 0, ov = Number(it.openValue) || (oq * orate), totQ = oq + m.inQ;
+      cost += q * (totQ > 0 ? (ov + m.inV) / totQ : (Number(it.purchaseRate) || 0)); m.outQ += q;
+    });
+    cost = Math.round((cost + (Number(p.extra) || 0)) * 100) / 100; costs[p.id] = cost;
+    const f = get(p.item), q = Number(p.qty) || 0; if(f && q > 0){ f.inQ += q; f.inV += cost; }
+  });
+  prodCostMap_ = costs;
 }
 function stockCalc_(upto){   // stock position of every item, worked out from the sale / purchase bills (up to a date if given)
   const mv = {};
@@ -8142,6 +8160,7 @@ function stockCalc_(upto){   // stock position of every item, worked out from th
       else { m.outQ += q; }
     });
   });
+  prodApply_(mv, get, upto);     // production: raw materials go out, the finished item comes in at their cost
   const rows = [], seen = new Set();
   stockItems.forEach(it=>{
     const k = it.name.trim().toLowerCase(); seen.add(k);
@@ -8351,6 +8370,8 @@ try{ acctLedgers = JSON.parse(localStorage.getItem('ssa_acctLedgers') || '{}') |
 function finSaveSettings_(){ try{ storageSet('acctLedgers', JSON.stringify(acctLedgers)); storageSet('acctOpening', JSON.stringify(acctOpening)); }catch(e){} }
 let acctVouchers = [];
 try{ acctVouchers = JSON.parse(localStorage.getItem('ssa_acctVouchers') || '[]') || []; }catch(e){ acctVouchers = []; }
+let acctProd = [], prodCostMap_ = {};     // production (BOM) entries: raw materials -> finished item
+try{ acctProd = JSON.parse(localStorage.getItem('ssa_acctProd') || '[]') || []; }catch(e){ acctProd = []; }
 const VCH_LABEL_ = { payment:'Payment', receipt:'Receipt', journal:'Journal', contra:'Contra' };
 const VCH_MODES_ = ['Cash', 'Bank transfer', 'UPI', 'Cheque', 'Card', 'Other'];
 const COMMON_LEDGERS_ = ['Cash', 'Bank', 'Sales', 'Purchase', 'Capital', 'Drawings', 'Rent', 'Salary', 'Electricity', 'Telephone', 'Transport', 'Interest paid', 'Interest received', 'Discount allowed', 'Discount received', 'Office expenses', 'Repairs', 'Loan', 'Fixed assets'];
@@ -11429,7 +11450,7 @@ async function delCoRun_(){
   if(!delCoBacked_ || !isOwnerUser_()) return;
   delCoStep_ = 5; delCoPaint_();
   try{
-    bookings = []; activityLog = []; catalog = []; acctInvoices = []; acctParties = []; acctVouchers = []; stockItems = []; stockGroups = []; acctLedgers = {}; acctOpening = {}; acctNumbering = {};
+    bookings = []; activityLog = []; catalog = []; acctInvoices = []; acctParties = []; acctVouchers = []; acctProd = []; stockItems = []; stockGroups = []; acctLedgers = {}; acctOpening = {}; acctNumbering = {};
     await saveData(); await saveActivity(); await saveCatalog(); acctSave_(); stockSave_(); vchSave_(); finSaveSettings_();
     await storageSet('acctNumbering', '{}');
     bizApply_({}); await storageSet('companyProfile', '{}');
@@ -11621,6 +11642,19 @@ function mvRows_(){
       const p = o.parties[lc_(inv.partyName || 'Cash')] = o.parties[lc_(inv.partyName || 'Cash')] || { name:inv.partyName || 'Cash', out:0, inn:0, first:inv.date, last:inv.date };
       if(out) p.out += qty; else p.inn += qty; if(inv.date < p.first) p.first = inv.date; if(inv.date > p.last) p.last = inv.date;
     });
+  });
+  (acctProd || []).forEach(p=>{      // production entries also show in the movement report
+    if(!p || p.status === 'cancelled' || p.date < from || p.date > to || pq) return;
+    const add = (name, qty, out)=>{
+      const k = lc_(name); if(!k || !(qty > 0)) return; const it = gOf[k], grp = it ? (it.group || '') : '';
+      if(mv_.group && grp !== mv_.group) return; if(q && !k.includes(q)) return;
+      const o = by[k] = by[k] || { name:String(name).trim(), group:grp, unit:(it && it.unit) || '', out:0, inn:0, rows:[], parties:{} };
+      if(out) o.out += qty; else o.inn += qty;
+      o.rows.push({ date:p.date, kind:'production', no:p.no, party:'Production', qty, rate:0, amt:0, out });
+      const pr = o.parties['production'] = o.parties['production'] || { name:'Production', out:0, inn:0, first:p.date, last:p.date };
+      if(out) pr.out += qty; else pr.inn += qty; if(p.date < pr.first) pr.first = p.date; if(p.date > pr.last) pr.last = p.date;
+    };
+    (p.inputs || []).forEach(r=>add(r.item, Number(r.qty) || 0, true)); add(p.item, Number(p.qty) || 0, false);
   });
   return Object.values(by).sort((a, b)=>(a.group + a.name).localeCompare(b.group + b.name));
 }
@@ -14533,7 +14567,7 @@ function eiJson_(id){
 </script>
 <script>
 /* ==== SAFE DATA: offline auto-backup, full backup/restore, recycle bin, terms ==== */
-const SAFE_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'acctLedgers', 'acctOpening', 'acctNumbering', 'stockItems', 'stockGroups', 'bookings', 'activityLog', 'companyProfile'];
+const SAFE_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'acctProd', 'acctLedgers', 'acctOpening', 'acctNumbering', 'stockItems', 'stockGroups', 'bookings', 'activityLog', 'companyProfile'];
 const SAFE_TERMS_V_ = 'T1-2026-12';
 const safeOk_ = ()=>!!(typeof currentStaff !== 'undefined' && currentStaff && !(typeof isCustomerUser_ === 'function' && isCustomerUser_()));
 const safeLs_ = (k, v)=>{ try{ if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){} return null; };
@@ -14692,7 +14726,7 @@ async function safeCheck_(d){
   return '';
 }
 function safeSet_(k, v){
-  const m = { acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, bookings:x=>{ bookings = x; }, activityLog:x=>{ activityLog = x; } };
+  const m = { acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, acctProd:x=>{ acctProd = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, bookings:x=>{ bookings = x; }, activityLog:x=>{ activityLog = x; } };
   if(m[k]) m[k](v);
   if(k === 'companyProfile'){ try{ if(typeof bizApply_ === 'function') bizApply_(v); }catch(e){} }
   storageSet(k, JSON.stringify(v));
@@ -14802,12 +14836,12 @@ function safeTermsOpen_(must){
 </script>
 <script>
 /* ==== SYNC GUARD: merge by record id (nobody's offline work overwrites another's), deletions as tombstones, auto-recover from cloud ==== */
-const SYNC_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'stockItems', 'stockGroups'];
+const SYNC_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'acctProd', 'stockItems', 'stockGroups'];
 const SYNC_OBJ_ = ['acctLedgers', 'acctOpening', 'acctNumbering'];
 const syncState_ = {}, syncForce_ = {}, syncApi0_ = window.apiJson_;   // syncApi0_ = the original cloud call
 const syncIdOf_ = x=>x && typeof x === 'object' ? (x.id != null ? String(x.id) : (x.name != null ? 'n:' + x.name : null)) : null;
 const syncH_ = s=>{ let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h; };
-const syncSetLive_ = (k, v)=>{ ({ acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; } })[k](v); };
+const syncSetLive_ = (k, v)=>{ ({ acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, acctProd:x=>{ acctProd = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; } })[k](v); };
 function syncTombLocal_(){ try{ return JSON.parse(localStorage.getItem('ssa_syncTomb') || '{}') || {}; }catch(e){ return {}; } }
 function syncTombSave_(t){ const cut = Date.now() - 120 * 86400000; Object.keys(t).forEach(k=>Object.keys(t[k] || {}).forEach(id=>{ if(t[k][id] < cut) delete t[k][id]; })); try{ localStorage.setItem('ssa_syncTomb', JSON.stringify(t)); }catch(e){} }
 function syncTombUnion_(a, b){ const o = {}; [a, b].forEach(t=>Object.keys(t || {}).forEach(k=>{ o[k] = o[k] || {}; Object.keys(t[k] || {}).forEach(id=>{ o[k][id] = Math.max(o[k][id] || 0, t[k][id] || 0); }); })); return o; }
@@ -15053,6 +15087,174 @@ async function boRemove_(){
     _ob.apply(this, arguments);
     try{ if(isOwnerUser_() && currentStaff && currentStaff.firmId){ const sb0 = document.getElementById('safeBox'); if(sb0 && !document.getElementById('boBox')){ const d = document.createElement('div'); d.id = 'boBox'; sb0.parentNode.insertBefore(d, sb0); boLoad_(); } } }catch(e){}
   };
+})();
+
+</script>
+<script>
+/* ==== PDF APP LINK: every PDF the app makes (bill, order, ledger ...) gets a small "Get the app" line at the bottom of each page ==== */
+(function(){
+  function url_(){ try{ return appPublicUrl_(); }catch(e){ return 'https://officialbahiai-lgtm.github.io/BahiAi/'; } }
+  function brand_(d){
+    if(d.__bahiBrand) return; d.__bahiBrand = true;
+    try{
+      if(typeof bizProfile !== 'undefined' && bizProfile && bizProfile.pdfPromo === false) return;     // owner may switch it off later
+      const n = d.internal.getNumberOfPages(), u = url_(), txt = 'Made with BahiAi  |  Get the app: ' + u;
+      const W = d.internal.pageSize.getWidth(), H = d.internal.pageSize.getHeight(), fs = d.getFontSize ? d.getFontSize() : 10;
+      for(let i = 1; i <= n; i++){
+        d.setPage(i); d.setFontSize(7); d.setTextColor(120, 130, 145); d.setFont(undefined, 'normal');
+        d.text(txt, W / 2, H - 3.5, { align:'center' });
+        try{ const tw = d.getTextWidth(txt); d.link(W / 2 - tw / 2, H - 7, tw, 5, { url:u }); }catch(e){}
+      }
+      d.setFontSize(fs); d.setTextColor(0, 0, 0);
+    }catch(e){ console.warn('pdf app link', e); }
+  }
+  function wrapDoc_(d){
+    ['output', 'save'].forEach(m=>{ const o = d[m]; if(typeof o !== 'function') return; d[m] = function(){ brand_(d); return o.apply(d, arguments); }; });
+    return d;
+  }
+  function install(){
+    const j = window.jspdf; if(!(j && j.jsPDF) || j.__bahiWrapped) return;
+    const Orig = j.jsPDF;
+    function J(){ const d = new (Function.prototype.bind.apply(Orig, [null].concat([].slice.call(arguments))))(); return wrapDoc_(d); }
+    J.prototype = Orig.prototype; try{ Object.keys(Orig).forEach(k=>{ J[k] = Orig[k]; }); }catch(e){} J.API = Orig.API;
+    try{ j.jsPDF = J; j.__bahiWrapped = true; }catch(e){}
+  }
+  install(); window.addEventListener('load', install); setTimeout(install, 2500); setTimeout(install, 8000);
+  window.pdfBrandTest_ = { brand_, wrapDoc_ };
+})();
+
+</script>
+<script>
+/* ==== PRODUCTION / BOM: raw materials -> finished item. Stock, Profit & Loss and Balance Sheet follow automatically ==== */
+const prodR4_ = x=>Math.round((Number(x) || 0) * 10000) / 10000;
+let prodDraft_ = null;
+function prodSave_(){ try{ storageSet('acctProd', JSON.stringify(acctProd)); return true; }catch(e){ alert('Could not save.'); return false; } }
+function prodNo_(date){
+  const fy = fyOf_(date).label, pre = 'PRD/' + fy + '/'; let max = 0;
+  acctProd.forEach(p=>{ if(String(p.no || '').startsWith(pre)){ const n = parseInt(String(p.no).slice(pre.length), 10); if(n > max) max = n; } });
+  return pre + String(max + 1).padStart(4, '0');
+}
+function prodItem_(name){ const k = String(name || '').trim().toLowerCase(); return stockItems.find(i=>i.name.trim().toLowerCase() === k) || null; }
+function prodStockMap_(){ const m = {}; try{ stockCalc_().forEach(r=>{ m[r.name.trim().toLowerCase()] = r; }); }catch(e){} return m; }
+function prodView_(main){
+  const seg = (k, l)=>`<button class="btn-pill ${stockView === k ? '' : 'ghost'}" onclick="stockView='${k}';render()">${l}</button>`;
+  stockCalc_();                                         // refreshes prodCostMap_
+  const list = acctProd.slice().sort((a, b)=>a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.no).localeCompare(String(a.no)));
+  const rec = stockItems.filter(i=>Array.isArray(i.bom) && i.bom.length);
+  main.innerHTML = `<div style="padding:12px;max-width:980px;margin:0 auto;"><h2 style="margin:0 0 8px;">Stock Summary</h2>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${seg('summary', '📦 Summary')}${seg('movement', '🔄 Stock Movement')}${seg('items', '🏷️ Items')}${seg('groups', '🗂️ Groups')}${seg('prod', '🏭 Production')}</div>
+    <div class="card" style="margin-bottom:10px;"><b>🏭 ${BT_('Production (Bill of Materials)', 'प्रोडक्शन (BOM)')}</b>
+      <div class="subtle" style="font-size:13px;margin-top:4px;">${BT_('Example: 2 Hard disk + 1 RAM + 1 Cabinet → 1 Computer. Raw items go out of stock, the finished item comes in at the total raw cost. Stock, Profit &amp; Loss and Balance Sheet update by themselves.', 'जैसे 2 हार्डडिस्क + 1 रैम + 1 कैबिनेट → 1 कंप्यूटर। कच्चा माल स्टॉक से घटता है और तैयार माल कुल लागत पर जुड़ता है। स्टॉक, प्रॉफिट-लॉस और बैलेंस शीट अपने आप बदलते हैं।')}</div>
+      <button class="btn-pill" style="margin-top:8px;" onclick="prodOpen_()">＋ ${BT_('New Production', 'नया प्रोडक्शन')}</button></div>
+    ${rec.length ? `<div style="font-weight:700;margin:8px 0 4px;">📋 ${BT_('Saved recipes (BOM)', 'सेव की हुई रेसिपी')}</div>` + rec.map(i=>`<div class="cust-card" style="margin-top:6px;"><div class="cust-head"><span class="name">${escapeHtml(i.name)}</span><span class="set-pill approved">1 ${escapeHtml(i.unit || 'unit')}</span></div>
+      <div style="font-size:13px;color:#5b6472;">${i.bom.map(c=>escapeHtml(c.item) + ' × ' + prodR4_(c.qty)).join(' + ')}${Number(i.bomExtra) ? ' + ' + BT_('extra cost', 'अतिरिक्त खर्च') + ' ₹' + prodR4_(i.bomExtra) : ''}</div>
+      <div class="action-row"><button class="action-btn" onclick="prodOpen_(null,'${escapeHtml(i.name).replace(/'/g, '&#39;')}')">${BT_('Produce', 'बनाएं')}</button></div></div>`).join('') : ''}
+    <div style="font-weight:700;margin:12px 0 4px;">🧾 ${BT_('Production entries', 'प्रोडक्शन एंट्री')} (${list.length})</div>
+    ${list.map(p=>{ const cost = prodCostMap_[p.id] || 0, can = p.status === 'cancelled';
+      return `<div class="cust-card" style="margin-top:6px;${can ? 'opacity:.55;' : ''}"><div class="cust-head"><span class="name">${escapeHtml(p.item)} × ${prodR4_(p.qty)} ${escapeHtml(p.unit || '')}</span><span class="set-pill ${can ? 'pending' : 'approved'}">${can ? 'CANCELLED' : escapeHtml(p.no)}</span></div>
+      <div style="font-size:13px;color:#5b6472;">${escapeHtml(p.date)} · ${(p.inputs || []).map(r=>escapeHtml(r.item) + ' × ' + prodR4_(r.qty)).join(', ')}</div>
+      <div style="font-size:13px;margin-top:2px;">${BT_('Cost', 'लागत')}: <b>${inr_(cost)}</b>${Number(p.qty) > 0 ? ' · ' + BT_('per unit', 'प्रति यूनिट') + ' ' + inr_(cost / Number(p.qty)) : ''}${Number(p.extra) ? ' · ' + BT_('incl. extra', 'अतिरिक्त शामिल') + ' ' + inr_(p.extra) : ''}</div>
+      <div class="action-row">${can ? '' : `<button class="action-btn" onclick="prodOpen_('${p.id}')">Edit</button><button class="action-btn del" onclick="prodCancel_('${p.id}')">Cancel</button>`}${can && canCurrentUserDelete() ? `<button class="action-btn del" onclick="prodDelete_('${p.id}')">Delete</button>` : ''}</div></div>`; }).join('') || `<p class="subtle">${BT_('No production yet.', 'अभी कोई प्रोडक्शन नहीं।')}</p>`}</div>`;
+}
+function prodOpen_(id, itemName){
+  const old = id ? acctProd.find(x=>x.id === id) : null;
+  const it = itemName ? prodItem_(itemName) : null;
+  prodDraft_ = old ? JSON.parse(JSON.stringify(old)) : { id:uid(), no:'', date:todayIso_(), item:itemName || '', qty:1, unit:(it && it.unit) || '', inputs:[{ item:'', qty:'' }], extra:'', narration:'', status:'active', saveBom:true };
+  if(!old){ prodDraft_.no = prodNo_(prodDraft_.date); if(it && Array.isArray(it.bom) && it.bom.length) prodLoadRecipe_(true); }
+  else prodDraft_.saveBom = false;
+  const ex = document.getElementById('prodOv'); if(ex) ex.remove();
+  const ov = document.createElement('div'); ov.id = 'prodOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9400;display:flex;align-items:center;justify-content:center;padding:10px;';
+  document.body.appendChild(ov); prodForm_();
+}
+function prodLoadRecipe_(silent){
+  const d = prodDraft_, it = prodItem_(d.item), q = Number(d.qty) || 0;
+  if(!it || !Array.isArray(it.bom) || !it.bom.length){ if(!silent){ const m = document.getElementById('prodMsg'); if(m) m.innerHTML = '<div class="msg info">No saved recipe for this item yet. Add the raw materials below - the recipe is saved for next time.</div>'; } return; }
+  d.inputs = it.bom.map(c=>({ item:c.item, qty:prodR4_(c.qty * (q || 1)) }));
+  if(Number(it.bomExtra)) d.extra = prodR4_(Number(it.bomExtra) * (q || 1));
+  d.unit = it.unit || d.unit;
+}
+function prodForm_(){
+  const d = prodDraft_, ov = document.getElementById('prodOv'); if(!ov) return;
+  const inp = 'style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"', smap = prodStockMap_();
+  const dl = `<datalist id="prodList">${stockItems.map(i=>`<option value="${escapeHtml(i.name)}">`).join('')}</datalist>`;
+  const rows = d.inputs.map((r, i)=>{
+    const s = smap[String(r.item || '').trim().toLowerCase()], short = s && Number(r.qty) > s.close + 0.0001;
+    return `<div style="margin-top:8px;padding:8px;border:1px solid #e3ebf3;border-radius:10px;"><div style="display:flex;gap:6px;align-items:center;">
+      <input list="prodList" placeholder="${BT_('Raw material', 'कच्चा माल')}" value="${escapeHtml(r.item)}" onchange="prodDraft_.inputs[${i}].item=this.value;prodForm_()" style="flex:1;min-width:0;padding:9px;border:1px solid #d7e3ee;border-radius:8px;">
+      <input type="number" step="any" min="0" placeholder="Qty" value="${r.qty}" oninput="prodDraft_.inputs[${i}].qty=this.value;prodTot_()" style="width:90px;padding:9px;border:1px solid #d7e3ee;border-radius:8px;text-align:right;">
+      ${d.inputs.length > 1 ? `<button class="btn-pill ghost" onclick="prodDraft_.inputs.splice(${i},1);prodForm_()">✕</button>` : ''}</div>
+      <div style="font-size:12px;color:${short ? '#c0392b' : '#5b6472'};margin-top:3px;">${s ? `${BT_('In stock', 'स्टॉक में')}: ${prodR4_(s.close)} ${escapeHtml(s.unit)} · ${BT_('avg rate', 'औसत रेट')} ${inr_(s.avg)}${short ? ' · ' + BT_('SHORT by', 'कम है') + ' ' + prodR4_(Number(r.qty) - s.close) : ''}` : (String(r.item || '').trim() ? '<span style="color:#c0392b;">' + BT_('Not in Stock items - create it first', 'स्टॉक आइटम में नहीं है - पहले बनाएं') + '</span>' : '')}</div></div>`;
+  }).join('');
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:600px;width:100%;max-height:94vh;overflow:auto;padding:16px;">${dl}
+    <h3 style="margin:0 0 10px;color:#0288D1;">🏭 ${acctProd.some(x=>x.id === d.id) ? 'Edit' : 'New'} ${BT_('Production', 'प्रोडक्शन')}</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div><label style="font-size:13px;font-weight:600;">No.</label><input value="${escapeHtml(d.no)}" maxlength="24" oninput="prodDraft_.no=this.value.trim()" ${inp}></div>
+      <div><label style="font-size:13px;font-weight:600;">Date</label><input type="date" value="${d.date}" onchange="prodDraft_.date=this.value" ${inp}></div>
+    </div>
+    <div style="margin-top:10px;font-weight:700;color:#1e8449;">① ${BT_('Finished item (what you make)', 'तैयार आइटम (जो बनाते हैं)')}</div>
+    <div style="display:flex;gap:6px;margin-top:4px;"><input list="prodList" placeholder="e.g. Computer" value="${escapeHtml(d.item)}" onchange="prodDraft_.item=this.value;const it=prodItem_(this.value);if(it){prodDraft_.unit=it.unit||'';prodLoadRecipe_(true);}prodForm_()" style="flex:1;padding:10px;border:1px solid #d7e3ee;border-radius:8px;">
+      <input type="number" step="any" min="0" value="${d.qty}" oninput="prodDraft_.qty=this.value;prodTot_()" onchange="prodDraft_.qty=this.value;prodLoadRecipe_(true);prodForm_()" style="width:90px;padding:10px;border:1px solid #d7e3ee;border-radius:8px;text-align:right;" title="Qty made"><span style="align-self:center;font-size:13px;">${escapeHtml(d.unit || '')}</span></div>
+    ${d.item && !prodItem_(d.item) ? `<div style="margin-top:4px;font-size:12px;color:#c0392b;">${BT_('Not in Stock items', 'स्टॉक आइटम में नहीं है')} - <a href="#" onclick="stockForm_(null,function(x){prodDraft_.item=x.name;prodDraft_.unit=x.unit||'';prodForm_();},'${escapeHtml(d.item).replace(/'/g, '&#39;')}');return false;">＋ ${BT_('create it', 'बनाएं')}</a></div>` : ''}
+    <div style="margin-top:12px;font-weight:700;color:#B45309;">② ${BT_('Raw materials used', 'लगा हुआ कच्चा माल')} <button class="btn-pill ghost" style="padding:3px 10px;font-size:12px;margin-left:6px;" onclick="prodLoadRecipe_();prodForm_()">↻ ${BT_('Load saved recipe', 'सेव रेसिपी लोड करें')}</button></div>
+    ${rows}<button class="btn-pill ghost" style="margin-top:8px;" onclick="prodDraft_.inputs.push({item:'',qty:''});prodForm_()">＋ ${BT_('Add raw material', 'कच्चा माल जोड़ें')}</button>
+    <div style="margin-top:12px;"><label style="font-size:13px;font-weight:600;">③ ${BT_('Extra cost: labour / power / other (optional)', 'अतिरिक्त खर्च: मजदूरी / बिजली / अन्य (वैकल्पिक)')} ₹</label><input type="number" step="any" min="0" value="${d.extra}" oninput="prodDraft_.extra=this.value;prodTot_()" ${inp}>
+      <div class="subtle" style="font-size:12px;margin-top:2px;">${BT_('This cost is added to the finished item value. Enter the same labour / power bill as a normal expense (Payment) too - then Profit stays correct.', 'यह खर्च तैयार माल की कीमत में जुड़ता है। वही मजदूरी / बिजली का बिल सामान्य खर्च (Payment) में भी चढ़ाएं - तब प्रॉफिट सही रहेगा।')}</div></div>
+    <div id="prodTot" style="margin-top:10px;padding:10px;background:#f2f8ee;border-radius:10px;font-weight:700;"></div>
+    <label class="pend-sel-row" style="border:none;margin-top:6px;"><input type="checkbox" ${d.saveBom ? 'checked' : ''} onchange="prodDraft_.saveBom=this.checked"> ${BT_('Save this as the recipe (BOM) of the finished item', 'इसे तैयार आइटम की रेसिपी (BOM) के रूप में सेव करें')}</label>
+    <div style="margin-top:8px;"><label style="font-size:13px;font-weight:600;">Narration</label><textarea rows="2" oninput="prodDraft_.narration=this.value" ${inp}>${escapeHtml(d.narration || '')}</textarea></div>
+    <div id="prodMsg"></div>
+    <div style="display:flex;gap:8px;margin-top:10px;"><button class="primary" style="flex:1;" onclick="prodSaveDraft_()">💾 Save</button><button class="secondary" style="flex:1;" onclick="document.getElementById('prodOv').remove()">Cancel</button></div></div>`;
+  prodTot_();
+}
+function prodCostNow_(d){      // raw cost at the current average rates (the same rates the stock report uses)
+  const smap = prodStockMap_(); let c = 0;
+  d.inputs.forEach(r=>{ const s = smap[String(r.item || '').trim().toLowerCase()], q = Number(r.qty) || 0; if(s && q > 0) c += q * s.avg; });
+  return c;
+}
+function prodTot_(){
+  const d = prodDraft_, el = document.getElementById('prodTot'); if(!el) return;
+  const raw = prodCostNow_(d), ex = Number(d.extra) || 0, tot = raw + ex, q = Number(d.qty) || 0;
+  el.innerHTML = `${BT_('Raw material cost', 'कच्चे माल की लागत')}: ${inr_(raw)}${ex ? ' + ' + BT_('extra', 'अतिरिक्त') + ' ' + inr_(ex) : ''} = <span style="color:#1e8449;">${inr_(tot)}</span>${q > 0 ? `<br><span style="font-weight:600;">${BT_('Cost per', 'प्रति')} ${escapeHtml(d.unit || 'unit')}: ${inr_(tot / q)}</span>` : ''}`;
+}
+function prodSaveDraft_(){
+  const d = prodDraft_, msg = document.getElementById('prodMsg'), err = m=>{ msg.innerHTML = `<div class="msg err">${m}</div>`; };
+  d.item = String(d.item || '').trim(); const q = Number(d.qty) || 0;
+  if(!d.date) return err('Please choose the date.');
+  if(!d.no) return err('Please enter the number.');
+  if(acctProd.some(x=>x.id !== d.id && x.no === d.no)) return err('This number is already used.');
+  const fin = prodItem_(d.item); if(!d.item || !fin) return err('Finished item must be a Stock item. Type it, or create it with the link shown.');
+  if(!(q > 0)) return err('Please enter how many were made.');
+  const ins = d.inputs.filter(r=>String(r.item || '').trim() || Number(r.qty));
+  if(!ins.length) return err('Add at least one raw material.');
+  for(const r of ins){
+    if(!prodItem_(r.item)) return err('"' + escapeHtml(String(r.item || '').trim()) + '" is not a Stock item. Create it first.');
+    if(!(Number(r.qty) > 0)) return err('Enter the quantity for ' + escapeHtml(r.item) + '.');
+    if(String(r.item).trim().toLowerCase() === d.item.toLowerCase()) return err('A raw material cannot be the same as the finished item.');
+  }
+  const dup = new Set(); for(const r of ins){ const k = String(r.item).trim().toLowerCase(); if(dup.has(k)) return err('"' + escapeHtml(r.item) + '" is added twice. Merge the quantity in one line.'); dup.add(k); }
+  const smap = prodStockMap_(), short = ins.filter(r=>{ const s = smap[String(r.item).trim().toLowerCase()]; return s && Number(r.qty) > s.close + 0.0001; });
+  if(short.length && !confirm('Stock is not enough for: ' + short.map(r=>r.item).join(', ') + '.\nStock will go negative. Save anyway?')) return;
+  d.inputs = ins.map(r=>({ item:(prodItem_(r.item) || {}).name || String(r.item).trim(), qty:prodR4_(r.qty) })); d.item = fin.name; d.qty = prodR4_(q); d.unit = fin.unit || d.unit || ''; d.extra = Number(d.extra) > 0 ? r2_(d.extra) : 0;
+  if(d.saveBom){ fin.bom = d.inputs.map(r=>({ item:r.item, qty:prodR4_(r.qty / q) })); fin.bomExtra = d.extra ? prodR4_(d.extra / q) : 0; if(!stockSave_()) return; }
+  delete d.saveBom;
+  const i = acctProd.findIndex(x=>x.id === d.id); if(i >= 0) acctProd[i] = d; else acctProd.push(d);
+  if(!prodSave_()) return;
+  try{ logActivity((i >= 0 ? 'Edited ' : 'New ') + 'Production', `${d.no} · ${d.item} × ${d.qty}`); }catch(e){}
+  document.getElementById('prodOv').remove(); render();
+}
+function prodCancel_(id){ const p = acctProd.find(x=>x.id === id); if(!p || !confirm('Cancel ' + p.no + '? Stock goes back as before this production.')) return; p.status = 'cancelled'; prodSave_(); render(); }
+function prodDelete_(id){ const p = acctProd.find(x=>x.id === id); if(!p || p.status !== 'cancelled' || !canCurrentUserDelete() || !confirm('Delete cancelled ' + p.no + ' permanently?')) return; acctProd = acctProd.filter(x=>x.id !== id); prodSave_(); render(); }
+(function(){
+  const _rs = window.renderStock;
+  window.renderStock = function(main){
+    if(stockView === 'prod'){ prodView_(main); return; }
+    _rs.apply(this, arguments);
+    try{   // add the 🏭 Production tab to the row of Stock tabs
+      const b = [...main.querySelectorAll('button')].find(x=>/Groups/.test(x.textContent) && x.parentNode && x.parentNode.children.length >= 3);
+      if(b){ const n = document.createElement('button'); n.className = 'btn-pill ghost'; n.textContent = '🏭 Production'; n.onclick = ()=>{ stockView = 'prod'; render(); }; b.parentNode.appendChild(n); }
+    }catch(e){}
+  };
+  try{ if(typeof DS_ITEMS_ !== 'undefined') DS_ITEMS_.push({ t:'Production (BOM)', k:'production bom manufacturing raw material recipe bill of material', need:'stock', run:()=>{ if(dsNeed_('stock')){ stockView = 'prod'; goTab_('stock'); } } }); }catch(e){}
 })();
 
 </script>
