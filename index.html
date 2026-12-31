@@ -646,6 +646,7 @@ body.pro-acct .navbtn[data-pro-hide]{display:none!important}
   <button class="navbtn" data-tab="vouchers" data-vch="rp"><span class="ic">💱</span>Receipt/Payment Entry</button>
   <button class="navbtn" data-tab="vouchers" data-vch="journal"><span class="ic">📒</span>Journal Entry</button>
   <button class="navbtn" data-tab="vouchers" data-vch="contra"><span class="ic">🔁</span>Contra Entry</button>
+  <button class="navbtn" data-tab="production"><span class="ic">🏭</span>Manufacturing (Production)</button>
   <button class="navbtn" data-tab="regHub"><span class="ic">📚</span>Register</button>
   <button class="navbtn" data-tab="acct" data-acct="ledger"><span class="ic">📖</span>Ledgers</button>
   <button class="navbtn" data-tab="acct" data-acct="tally"><span class="ic">🔄</span>Software Data Import Export</button>
@@ -839,6 +840,7 @@ const RESTRICTABLE_TABS = [
   , { key:'approvals', label:'Approvals' }
   , { key:'stock', label:'Stock Summary' }
   , { key:'vouchers', label:'Vouchers' }
+  , { key:'production', label:'Manufacturing (Production)' }
   , { key:'gst', label:'GST Reports' }
   , { key:'fin', label:'Financial Reports' }
 ];
@@ -2819,7 +2821,7 @@ function render(){
   updateDatalists();
   if(!pushTried_ && !isCustomerUser_()){ pushTried_ = true; registerPush_(); }
   document.body.classList.remove('nologin');
-  main.className = (currentTab==='dashboard' || currentTab==='catalog' || currentTab==='custCatalog' || ['acct','acctHub','fin','gst','stock','vouchers','regHub'].includes(currentTab)) ? 'wide' : '';
+  main.className = (currentTab==='dashboard' || currentTab==='catalog' || currentTab==='custCatalog' || ['acct','acctHub','fin','gst','stock','vouchers','regHub','production'].includes(currentTab)) ? 'wide' : '';
   document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active', navActive_(b)));
   const actBtn = document.querySelector('.navbtn.active'), pt = document.getElementById('pageTitle');
   if(pt) pt.textContent = actBtn && actBtn.lastChild ? actBtn.lastChild.textContent.trim() : '';
@@ -2842,6 +2844,7 @@ function render(){
   else if(currentTab==='acct') renderAcct(main);
   else if(currentTab==='stock') renderStock(main);
   else if(currentTab==='vouchers') renderVouchers(main);
+  else if(currentTab==='production') prodView_(main);
   else if(currentTab==='gst') renderGstTab(main);
   else if(currentTab==='fin') renderFin(main);
   else if(currentTab==='acctHub') renderAcctHub(main);
@@ -8139,7 +8142,7 @@ function prodApply_(mv, get, upto){
     (p.inputs || []).forEach(r=>{
       const q = Number(r.qty) || 0; if(!(q > 0)) return; const m = get(r.item); if(!m) return;
       const it = byName[String(r.item).trim().toLowerCase()] || {}, oq = Number(it.openQty) || 0, orate = Number(it.openRate) || Number(it.purchaseRate) || 0, ov = Number(it.openValue) || (oq * orate), totQ = oq + m.inQ;
-      cost += q * (totQ > 0 ? (ov + m.inV) / totQ : (Number(it.purchaseRate) || 0)); m.outQ += q;
+      cost += q * (Number(r.rate) > 0 ? Number(r.rate) : (totQ > 0 ? (ov + m.inV) / totQ : (Number(it.purchaseRate) || 0))); m.outQ += q;
     });
     cost = Math.round((cost + (Number(p.extra) || 0)) * 100) / 100; costs[p.id] = cost;
     const f = get(p.item), q = Number(p.qty) || 0; if(f && q > 0){ f.inQ += q; f.inV += cost; }
@@ -10609,10 +10612,11 @@ function gwPick_(mode){
   }, false);
 }
 function gwVoucherPick_(){
-  const T = [['Sales', 'F8', 'sale'], ['Purchase', 'F9', 'purchase'], ['Receipt', 'F6', 'receipt'], ['Payment', 'F5', 'payment'], ['Journal', 'F7', 'journal'], ['Contra', 'F4', 'contra'], ['Credit Note', 'Ctrl+F8', 'credit_note'], ['Debit Note', 'Ctrl+F9', 'debit_note']];
+  const T = [['Sales', 'F8', 'sale'], ['Purchase', 'F9', 'purchase'], ['Receipt', 'F6', 'receipt'], ['Payment', 'F5', 'payment'], ['Journal', 'F7', 'journal'], ['Contra', 'F4', 'contra'], ['Manufacturing (Production)', '', 'production'], ['Credit Note', 'Ctrl+F8', 'credit_note'], ['Debit Note', 'Ctrl+F9', 'debit_note']];
   gwSelector_('Vouchers - select type', T.map(x=>({ label:x[0], sub:x[1] })), i=>{
     gwDone_(); const k = T[i][2];
     if(['receipt', 'payment', 'journal', 'contra'].includes(k)){ navCtx_ = ''; vchOpen_(k); return; }
+    if(k === 'production'){ navCtx_ = ''; prodOpen_(); return; }
     if(!firm_().ok){ alert('First set your GST details in Alter Company.'); openBizProfile(); return; }
     navCtx_ = ''; acctOpen_(k);
   }, false);
@@ -10770,7 +10774,7 @@ function proApply_(){
   document.body.classList.toggle('pro-acct', !!proAcct_);
   document.querySelectorAll('.navbtn').forEach(b=>{
     const t = b.dataset.tab, a = b.dataset.acct;
-    const hide = (t === 'acct' && ['newsale', 'newpur', 'ledger', 'tally'].includes(a)) || ['vouchers', 'regHub', 'gst', 'fin', 'stock'].includes(t);
+    const hide = (t === 'acct' && ['newsale', 'newpur', 'ledger', 'tally'].includes(a)) || ['vouchers', 'regHub', 'gst', 'fin', 'stock', 'production'].includes(t);
     if(hide) b.setAttribute('data-pro-hide', '1');
   });
 }
@@ -12153,7 +12157,7 @@ document.addEventListener('scroll', ()=>{ if(szTgt_) szHide_(); }, true);
   new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(n=>{ if(isOv(n)) setTimeout(()=>addBack(n), 0); }))).observe(document.body, { childList:true });
   function backBarFix_(){
     if(window.innerWidth >= 900) return;
-    const main = document.getElementById('main'); if(!main || !['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub'].includes(currentTab)) return;
+    const main = document.getElementById('main'); if(!main || !['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub', 'production'].includes(currentTab)) return;
     if(main.querySelector('.back-bar') || !canAccessTab('acctHub')) return;
     if(main.firstElementChild && /My Accounting/.test(main.firstElementChild.textContent)) return;
     const bar = document.createElement('div'); bar.className = 'back-bar'; bar.style.cssText = 'padding:8px 10px 0;';
@@ -12183,7 +12187,7 @@ document.addEventListener('scroll', ()=>{ if(szTgt_) szHide_(); }, true);
     if(!armed || !mobile()) return;
     const ov = overlays();
     if(ov.length){ ov[ov.length - 1].remove(); rearm(); return; }                       // 1) close the top pop-up
-    const acctTabs = ['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub'];
+    const acctTabs = ['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub', 'production'];
     try{
       if(currentTab === 'acctHub' && typeof gwView !== 'undefined' && gwView !== 'menu'){ gwView = 'menu'; render(); rearm(); return; }
       if(acctTabs.includes(currentTab) && canAccessTab('acctHub')){ gwCtx_ = false; gwView = 'menu'; currentTab = 'acctHub'; render(); rearm(); return; }   // 2) accounting screen -> Accounting hub
@@ -15137,13 +15141,14 @@ function prodNo_(date){
 function prodItem_(name){ const k = String(name || '').trim().toLowerCase(); return stockItems.find(i=>i.name.trim().toLowerCase() === k) || null; }
 function prodStockMap_(){ const m = {}; try{ stockCalc_().forEach(r=>{ m[r.name.trim().toLowerCase()] = r; }); }catch(e){} return m; }
 function prodView_(main){
+  const own = currentTab === 'production';     // its own tab (Manufacturing) or the sub-tab inside Stock Summary
   const seg = (k, l)=>`<button class="btn-pill ${stockView === k ? '' : 'ghost'}" onclick="stockView='${k}';render()">${l}</button>`;
   stockCalc_();                                         // refreshes prodCostMap_
   const list = acctProd.slice().sort((a, b)=>a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.no).localeCompare(String(a.no)));
   const rec = stockItems.filter(i=>Array.isArray(i.bom) && i.bom.length);
-  main.innerHTML = `<div style="padding:12px;max-width:980px;margin:0 auto;"><h2 style="margin:0 0 8px;">Stock Summary</h2>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${seg('summary', '📦 Summary')}${seg('movement', '🔄 Stock Movement')}${seg('items', '🏷️ Items')}${seg('groups', '🗂️ Groups')}${seg('prod', '🏭 Production')}</div>
-    <div class="card" style="margin-bottom:10px;"><b>🏭 ${BT_('Production (Bill of Materials)', 'प्रोडक्शन (BOM)')}</b>
+  main.innerHTML = `<div style="padding:12px;max-width:980px;margin:0 auto;"><h2 style="margin:0 0 8px;">${own ? '🏭 Manufacturing (Production)' : 'Stock Summary'}</h2>
+    ${own ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${seg('summary', '📦 Summary')}${seg('movement', '🔄 Stock Movement')}${seg('items', '🏷️ Items')}${seg('groups', '🗂️ Groups')}${seg('prod', '🏭 Manufacturing (Production)')}</div>`}
+    <div class="card" style="margin-bottom:10px;"><b>🏭 ${BT_('Manufacturing (Production) - Bill of Materials', 'मैन्युफैक्चरिंग (प्रोडक्शन) - BOM')}</b>
       <div class="subtle" style="font-size:13px;margin-top:4px;">${BT_('Example: 2 Hard disk + 1 RAM + 1 Cabinet → 1 Computer. Raw items go out of stock, the finished item comes in at the total raw cost. Stock, Profit &amp; Loss and Balance Sheet update by themselves.', 'जैसे 2 हार्डडिस्क + 1 रैम + 1 कैबिनेट → 1 कंप्यूटर। कच्चा माल स्टॉक से घटता है और तैयार माल कुल लागत पर जुड़ता है। स्टॉक, प्रॉफिट-लॉस और बैलेंस शीट अपने आप बदलते हैं।')}</div>
       <button class="btn-pill" style="margin-top:8px;" onclick="prodOpen_()">＋ ${BT_('New Production', 'नया प्रोडक्शन')}</button></div>
     ${rec.length ? `<div style="font-weight:700;margin:8px 0 4px;">📋 ${BT_('Saved recipes (BOM)', 'सेव की हुई रेसिपी')}</div>` + rec.map(i=>`<div class="cust-card" style="margin-top:6px;"><div class="cust-head"><span class="name">${escapeHtml(i.name)}</span><span class="set-pill approved">1 ${escapeHtml(i.unit || 'unit')}</span></div>
@@ -15159,7 +15164,7 @@ function prodView_(main){
 function prodOpen_(id, itemName){
   const old = id ? acctProd.find(x=>x.id === id) : null;
   const it = itemName ? prodItem_(itemName) : null;
-  prodDraft_ = old ? JSON.parse(JSON.stringify(old)) : { id:uid(), no:'', date:todayIso_(), item:itemName || '', qty:1, unit:(it && it.unit) || '', inputs:[{ item:'', qty:'' }], extra:'', narration:'', status:'active', saveBom:true };
+  prodDraft_ = old ? JSON.parse(JSON.stringify(old)) : { id:uid(), no:'', date:todayIso_(), item:itemName || '', qty:1, unit:(it && it.unit) || '', inputs:[{ item:'', qty:'' }], extra:'', narration:'', status:'active', saveBom:true, salePrice:(it && Number(it.saleRate)) || '' };
   if(!old){ prodDraft_.no = prodNo_(prodDraft_.date); if(it && Array.isArray(it.bom) && it.bom.length) prodLoadRecipe_(true); }
   else prodDraft_.saveBom = false;
   const ex = document.getElementById('prodOv'); if(ex) ex.remove();
@@ -15169,7 +15174,8 @@ function prodOpen_(id, itemName){
 function prodLoadRecipe_(silent){
   const d = prodDraft_, it = prodItem_(d.item), q = Number(d.qty) || 0;
   if(!it || !Array.isArray(it.bom) || !it.bom.length){ if(!silent){ const m = document.getElementById('prodMsg'); if(m) m.innerHTML = '<div class="msg info">No saved recipe for this item yet. Add the raw materials below - the recipe is saved for next time.</div>'; } return; }
-  d.inputs = it.bom.map(c=>({ item:c.item, qty:prodR4_(c.qty * (q || 1)) }));
+  d.inputs = it.bom.map(c=>{ const o = { item:c.item, qty:prodR4_(c.qty * (q || 1)) }; if(c.rate){ o.rate = c.rate; o.manual = true; } return o; });
+  if(!(Number(d.salePrice) > 0) && Number(it.saleRate) > 0) d.salePrice = it.saleRate;
   if(Number(it.bomExtra)) d.extra = prodR4_(Number(it.bomExtra) * (q || 1));
   d.unit = it.unit || d.unit;
 }
@@ -15178,11 +15184,15 @@ function prodForm_(){
   const inp = 'style="width:100%;padding:10px;border:1px solid #d7e3ee;border-radius:8px;"', smap = prodStockMap_();
   const dl = `<datalist id="prodList">${stockItems.map(i=>`<option value="${escapeHtml(i.name)}">`).join('')}</datalist>`;
   const rows = d.inputs.map((r, i)=>{
-    const s = smap[String(r.item || '').trim().toLowerCase()], short = s && Number(r.qty) > s.close + 0.0001;
+    const s = smap[String(r.item || '').trim().toLowerCase()], short = s && Number(r.qty) > s.close + 0.0001, auto = s ? r2_(s.avg) : '', man = !!r.manual;
     return `<div style="margin-top:8px;padding:8px;border:1px solid #e3ebf3;border-radius:10px;"><div style="display:flex;gap:6px;align-items:center;">
-      <input list="prodList" placeholder="${BT_('Raw material', 'कच्चा माल')}" value="${escapeHtml(r.item)}" onchange="prodDraft_.inputs[${i}].item=this.value;prodForm_()" style="flex:1;min-width:0;padding:9px;border:1px solid #d7e3ee;border-radius:8px;">
-      <input type="number" step="any" min="0" placeholder="Qty" value="${r.qty}" oninput="prodDraft_.inputs[${i}].qty=this.value;prodTot_()" style="width:90px;padding:9px;border:1px solid #d7e3ee;border-radius:8px;text-align:right;">
+      <input list="prodList" placeholder="${BT_('Raw material', 'कच्चा माल')}" value="${escapeHtml(r.item)}" onchange="prodDraft_.inputs[${i}].item=this.value;prodDraft_.inputs[${i}].manual=false;prodDraft_.inputs[${i}].rate='';prodForm_()" style="flex:1;min-width:0;padding:9px;border:1px solid #d7e3ee;border-radius:8px;">
+      <input type="number" step="any" min="0" placeholder="Qty" value="${r.qty}" oninput="prodDraft_.inputs[${i}].qty=this.value;prodTot_()" style="width:80px;padding:9px;border:1px solid #d7e3ee;border-radius:8px;text-align:right;">
       ${d.inputs.length > 1 ? `<button class="btn-pill ghost" onclick="prodDraft_.inputs.splice(${i},1);prodForm_()">✕</button>` : ''}</div>
+      <div style="display:flex;gap:6px;align-items:center;margin-top:6px;"><span style="font-size:12px;color:#5b6472;white-space:nowrap;">${BT_('Rate ₹', 'रेट ₹')}</span>
+        <input type="number" step="any" min="0" id="prodRate${i}" placeholder="${auto}" value="${man ? r.rate : auto}" oninput="prodDraft_.inputs[${i}].rate=this.value;prodDraft_.inputs[${i}].manual=true;prodTot_()" style="width:110px;padding:8px;border:1px solid ${man ? '#B45309' : '#d7e3ee'};border-radius:8px;text-align:right;${man ? 'background:#fff8ec;' : ''}">
+        <span style="font-size:12px;color:#5b6472;">${man ? BT_('manual rate', 'अपना रेट') + ` <a href="#" onclick="prodDraft_.inputs[${i}].manual=false;prodDraft_.inputs[${i}].rate='';prodForm_();return false;">↺ ${BT_('use average', 'औसत लें')}</a>` : BT_('auto average rate (change it to enter your own)', 'ऑटो औसत रेट (अपना रेट डालने के लिए बदलें)')}</span>
+        <span style="margin-left:auto;font-size:12px;font-weight:700;" id="prodAmt${i}"></span></div>
       <div style="font-size:12px;color:${short ? '#c0392b' : '#5b6472'};margin-top:3px;">${s ? `${BT_('In stock', 'स्टॉक में')}: ${prodR4_(s.close)} ${escapeHtml(s.unit)} · ${BT_('avg rate', 'औसत रेट')} ${inr_(s.avg)}${short ? ' · ' + BT_('SHORT by', 'कम है') + ' ' + prodR4_(Number(r.qty) - s.close) : ''}` : (String(r.item || '').trim() ? '<span style="color:#c0392b;">' + BT_('Not in Stock items - create it first', 'स्टॉक आइटम में नहीं है - पहले बनाएं') + '</span>' : '')}</div></div>`;
   }).join('');
   ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:600px;width:100%;max-height:94vh;overflow:auto;padding:16px;">${dl}
@@ -15200,21 +15210,46 @@ function prodForm_(){
     <div style="margin-top:12px;"><label style="font-size:13px;font-weight:600;">③ ${BT_('Extra cost: labour / power / other (optional)', 'अतिरिक्त खर्च: मजदूरी / बिजली / अन्य (वैकल्पिक)')} ₹</label><input type="number" step="any" min="0" value="${d.extra}" oninput="prodDraft_.extra=this.value;prodTot_()" ${inp}>
       <div class="subtle" style="font-size:12px;margin-top:2px;">${BT_('This cost is added to the finished item value. Enter the same labour / power bill as a normal expense (Payment) too - then Profit stays correct.', 'यह खर्च तैयार माल की कीमत में जुड़ता है। वही मजदूरी / बिजली का बिल सामान्य खर्च (Payment) में भी चढ़ाएं - तब प्रॉफिट सही रहेगा।')}</div></div>
     <div id="prodTot" style="margin-top:10px;padding:10px;background:#f2f8ee;border-radius:10px;font-weight:700;"></div>
+    <div style="margin-top:10px;padding:10px;border:1px dashed #1e8449;border-radius:10px;">
+      <div style="font-weight:700;color:#1e8449;">④ ${BT_('Selling price & margin (optional)', 'बिक्री भाव और मार्जिन (वैकल्पिक)')}</div>
+      <div style="display:flex;gap:8px;margin-top:6px;">
+        <div style="flex:1;"><label style="font-size:12px;font-weight:600;">${BT_('Selling price per unit ₹', 'बिक्री भाव प्रति यूनिट ₹')}</label><input id="prodSalePrice" type="number" step="any" min="0" value="${d.salePrice}" oninput="prodSale_(this.value)" ${inp}></div>
+        <div style="flex:1;"><label style="font-size:12px;font-weight:600;">${BT_('or Margin % on cost', 'या मार्जिन % (लागत पर)')}</label><input id="prodMargin" type="number" step="any" oninput="prodMarginIn_(this.value)" ${inp}></div></div>
+      <div id="prodMarTxt" style="font-size:13px;margin-top:6px;"></div>
+      <div class="subtle" style="font-size:12px;margin-top:2px;">${BT_('On Save, this selling price is stored in the Stock item, so Sale bills pick it up.', 'सेव करने पर यह बिक्री भाव स्टॉक आइटम में सेव होता है, और सेल बिल में अपने आप आता है।')}</div></div>
     <label class="pend-sel-row" style="border:none;margin-top:6px;"><input type="checkbox" ${d.saveBom ? 'checked' : ''} onchange="prodDraft_.saveBom=this.checked"> ${BT_('Save this as the recipe (BOM) of the finished item', 'इसे तैयार आइटम की रेसिपी (BOM) के रूप में सेव करें')}</label>
     <div style="margin-top:8px;"><label style="font-size:13px;font-weight:600;">Narration</label><textarea rows="2" oninput="prodDraft_.narration=this.value" ${inp}>${escapeHtml(d.narration || '')}</textarea></div>
     <div id="prodMsg"></div>
     <div style="display:flex;gap:8px;margin-top:10px;"><button class="primary" style="flex:1;" onclick="prodSaveDraft_()">💾 Save</button><button class="secondary" style="flex:1;" onclick="document.getElementById('prodOv').remove()">Cancel</button></div></div>`;
   prodTot_();
 }
-function prodCostNow_(d){      // raw cost at the current average rates (the same rates the stock report uses)
+function prodRateOf_(r, smap){ const s = smap[String(r.item || '').trim().toLowerCase()]; return (r.manual && Number(r.rate) > 0) ? Number(r.rate) : (s ? s.avg : 0); }
+function prodCostNow_(d){      // raw cost: the average rate of each item (the one the stock report uses) unless you typed your own rate
   const smap = prodStockMap_(); let c = 0;
-  d.inputs.forEach(r=>{ const s = smap[String(r.item || '').trim().toLowerCase()], q = Number(r.qty) || 0; if(s && q > 0) c += q * s.avg; });
+  d.inputs.forEach((r, i)=>{ const q = Number(r.qty) || 0; const a = q > 0 ? q * prodRateOf_(r, smap) : 0; c += a; const el = document.getElementById('prodAmt' + i); if(el) el.textContent = a ? inr_(a) : ''; });
   return c;
+}
+function prodSale_(v){ const d = prodDraft_; d.salePrice = v; prodMar_(); }
+function prodMarginIn_(v){      // margin typed -> selling price worked out from the cost
+  const d = prodDraft_, q = Number(d.qty) || 0, cpu = q > 0 ? (prodCostNow_(d) + (Number(d.extra) || 0)) / q : 0;
+  if(v === '' || !(cpu > 0)) return;
+  d.salePrice = prodR4_(r2_(cpu * (1 + Number(v) / 100)));
+  const el = document.getElementById('prodSalePrice'); if(el) el.value = d.salePrice;
+  prodMar_(true);
+}
+function prodMar_(skipInput){
+  const d = prodDraft_, q = Number(d.qty) || 0, cpu = q > 0 ? (prodCostNow_(d) + (Number(d.extra) || 0)) / q : 0, sp = Number(d.salePrice) || 0, el = document.getElementById('prodMarTxt'), mi = document.getElementById('prodMargin');
+  if(!el) return;
+  if(!(sp > 0) || !(cpu > 0)){ el.textContent = ''; if(mi && !skipInput && !(sp > 0)) mi.value = ''; return; }
+  const prof = sp - cpu, mp = prof / cpu * 100, onSale = prof / sp * 100;
+  if(mi && document.activeElement !== mi) mi.value = r2_(mp);
+  el.innerHTML = `${BT_('Profit per unit', 'प्रति यूनिट मुनाफा')}: <b style="color:${prof >= 0 ? '#1e8449' : '#c0392b'};">${inr_(prof)}</b> · ${BT_('on cost', 'लागत पर')} ${r2_(mp)}% · ${BT_('on selling price', 'बिक्री भाव पर')} ${r2_(onSale)}%${prof < 0 ? ' · <b style="color:#c0392b;">' + BT_('LOSS', 'नुकसान') + '</b>' : ''}`;
 }
 function prodTot_(){
   const d = prodDraft_, el = document.getElementById('prodTot'); if(!el) return;
   const raw = prodCostNow_(d), ex = Number(d.extra) || 0, tot = raw + ex, q = Number(d.qty) || 0;
   el.innerHTML = `${BT_('Raw material cost', 'कच्चे माल की लागत')}: ${inr_(raw)}${ex ? ' + ' + BT_('extra', 'अतिरिक्त') + ' ' + inr_(ex) : ''} = <span style="color:#1e8449;">${inr_(tot)}</span>${q > 0 ? `<br><span style="font-weight:600;">${BT_('Cost per', 'प्रति')} ${escapeHtml(d.unit || 'unit')}: ${inr_(tot / q)}</span>` : ''}`;
+  prodMar_(true);
 }
 function prodSaveDraft_(){
   const d = prodDraft_, msg = document.getElementById('prodMsg'), err = m=>{ msg.innerHTML = `<div class="msg err">${m}</div>`; };
@@ -15234,9 +15269,11 @@ function prodSaveDraft_(){
   const dup = new Set(); for(const r of ins){ const k = String(r.item).trim().toLowerCase(); if(dup.has(k)) return err('"' + escapeHtml(r.item) + '" is added twice. Merge the quantity in one line.'); dup.add(k); }
   const smap = prodStockMap_(), short = ins.filter(r=>{ const s = smap[String(r.item).trim().toLowerCase()]; return s && Number(r.qty) > s.close + 0.0001; });
   if(short.length && !confirm('Stock is not enough for: ' + short.map(r=>r.item).join(', ') + '.\nStock will go negative. Save anyway?')) return;
-  d.inputs = ins.map(r=>({ item:(prodItem_(r.item) || {}).name || String(r.item).trim(), qty:prodR4_(r.qty) })); d.item = fin.name; d.qty = prodR4_(q); d.unit = fin.unit || d.unit || ''; d.extra = Number(d.extra) > 0 ? r2_(d.extra) : 0;
-  if(d.saveBom){ fin.bom = d.inputs.map(r=>({ item:r.item, qty:prodR4_(r.qty / q) })); fin.bomExtra = d.extra ? prodR4_(d.extra / q) : 0; if(!stockSave_()) return; }
-  delete d.saveBom;
+  d.inputs = ins.map(r=>{ const o = { item:(prodItem_(r.item) || {}).name || String(r.item).trim(), qty:prodR4_(r.qty) }; if(r.manual && Number(r.rate) > 0) o.rate = r2_(r.rate); return o; }); d.item = fin.name; d.qty = prodR4_(q); d.unit = fin.unit || d.unit || ''; d.extra = Number(d.extra) > 0 ? r2_(d.extra) : 0;
+  if(d.saveBom){ fin.bom = d.inputs.map(r=>{ const c = { item:r.item, qty:prodR4_(r.qty / q) }; if(r.rate) c.rate = r.rate; return c; }); fin.bomExtra = d.extra ? prodR4_(d.extra / q) : 0; if(!stockSave_()) return; }
+  const spn = Number(d.salePrice) || 0;
+  if(spn > 0){ const cpu = (prodCostNow_(d) + d.extra) / q; fin.saleRate = r2_(spn); if(cpu > 0) fin.markupPct = r2_((spn - cpu) / cpu * 100); if(!(Number(fin.purchaseRate) > 0) && cpu > 0) fin.purchaseRate = r2_(cpu); if(!stockSave_()) return; }
+  delete d.saveBom; d.salePrice = spn > 0 ? r2_(spn) : '';
   const i = acctProd.findIndex(x=>x.id === d.id); if(i >= 0) acctProd[i] = d; else acctProd.push(d);
   if(!prodSave_()) return;
   try{ logActivity((i >= 0 ? 'Edited ' : 'New ') + 'Production', `${d.no} · ${d.item} × ${d.qty}`); }catch(e){}
@@ -15251,10 +15288,10 @@ function prodDelete_(id){ const p = acctProd.find(x=>x.id === id); if(!p || p.st
     _rs.apply(this, arguments);
     try{   // add the 🏭 Production tab to the row of Stock tabs
       const b = [...main.querySelectorAll('button')].find(x=>/Groups/.test(x.textContent) && x.parentNode && x.parentNode.children.length >= 3);
-      if(b){ const n = document.createElement('button'); n.className = 'btn-pill ghost'; n.textContent = '🏭 Production'; n.onclick = ()=>{ stockView = 'prod'; render(); }; b.parentNode.appendChild(n); }
+      if(b){ const n = document.createElement('button'); n.className = 'btn-pill ghost'; n.textContent = '🏭 Manufacturing (Production)'; n.onclick = ()=>{ stockView = 'prod'; render(); }; b.parentNode.appendChild(n); }
     }catch(e){}
   };
-  try{ if(typeof DS_ITEMS_ !== 'undefined') DS_ITEMS_.push({ t:'Production (BOM)', k:'production bom manufacturing raw material recipe bill of material', need:'stock', run:()=>{ if(dsNeed_('stock')){ stockView = 'prod'; goTab_('stock'); } } }); }catch(e){}
+  try{ if(typeof DS_ITEMS_ !== 'undefined') DS_ITEMS_.push({ t:'Manufacturing (Production)', k:'production manufacturing bom raw material recipe bill of material banana utpadan प्रोडक्शन', need:'production', run:()=>{ if(dsNeed_('production')) goTab_('production'); } }); }catch(e){}
 })();
 
 </script>

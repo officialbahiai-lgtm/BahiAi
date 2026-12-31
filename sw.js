@@ -50,7 +50,7 @@ try {
   console.error('Push setup skipped in service worker', e);
 }
 
-const CACHE_NAME = 'ssa-app-v86';
+const CACHE_NAME = 'ssa-app-v87';
 const APP_SHELL = [
   './',
   './index.html',
