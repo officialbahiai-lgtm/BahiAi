@@ -591,8 +591,8 @@
 .gw-wrap{display:flex;gap:0;min-height:calc(100vh - 140px);background:#f4f8fc;border:1px solid #c9d8e8;border-radius:6px;overflow:hidden}
 .gw-left{width:250px;background:#173c6b;color:#dbe8f5;padding:16px;display:flex;flex-direction:column;gap:3px}.gw-left small{font-size:10.5px;letter-spacing:.8px;color:#9cc0e4;margin-top:10px}.gw-left b{font-size:14px;color:#fff;font-weight:700}.gw-brand{font-size:19px;font-weight:800;color:#fff}.gw-tip{margin-top:auto;font-size:11.5px;color:#9cc0e4;padding-top:14px}
 .gw-right{flex:1;padding:14px 22px;max-width:560px;margin:0 auto}.gw-title{text-align:center;background:#9cc6e8;color:#173c6b;font-weight:800;padding:6px;border-radius:3px;margin-bottom:6px}
-.gw-sec{font-weight:800;color:#173c6b;margin:12px 0 3px;border-bottom:2px solid #9cc6e8;padding-bottom:2px;font-size:13px;letter-spacing:.6px}
-.gw-it{display:block;width:100%;text-align:left;background:none;border:none;padding:7px 10px;font-size:15px;cursor:pointer;border-radius:3px;color:#1c2b3a}.gw-it:hover,.gw-it.sel{background:#ffe9a8;font-weight:700}.gw-it u{color:#c0392b}
+.gw-sec{font-weight:800;color:var(--c,#173c6b);margin:14px 0 6px;border:2px solid var(--c,#9cc6e8);background:var(--cb,#eef6fd);border-radius:8px;padding:5px 10px;font-size:13px;letter-spacing:.6px}.gw-sec.bold{font-weight:900;font-size:14.5px;letter-spacing:.8px}
+.gw-it{display:block;width:100%;text-align:left;background:#fff;border:1.5px solid var(--c,#9cc6e8);margin:4px 0;padding:7px 10px;font-size:15px;cursor:pointer;border-radius:6px;color:#1c2b3a}.gw-it:hover,.gw-it.sel{background:#ffe9a8;font-weight:700}.gw-it u{color:#c0392b}
 .gw-pk{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;border:none;border-bottom:1px solid #e3ebf3;background:#fff;padding:9px 12px;font-size:15px;cursor:pointer}.gw-pk:hover,.gw-pk:focus{background:#ffe9a8;outline:none}.gw-pk small{color:#667}
 #gwPickQ{margin:8px 12px;padding:8px;border:1px solid #9bb5cc;border-radius:4px;font-size:15px}#gwPickList{overflow:auto;flex:1}
 .gw-grp{background:#fff;border:1px solid #dce6d0;border-radius:4px;margin:6px 0;padding:6px 10px}.gw-gl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
@@ -647,6 +647,7 @@ body.pro-acct .navbtn[data-pro-hide]{display:none!important}
   <button class="navbtn" data-tab="vouchers" data-vch="journal"><span class="ic">📒</span>Journal Entry</button>
   <button class="navbtn" data-tab="vouchers" data-vch="contra"><span class="ic">🔁</span>Contra Entry</button>
   <button class="navbtn" data-tab="production"><span class="ic">🏭</span>Manufacturing (Production)</button>
+  <button class="navbtn" data-tab="payroll"><span class="ic">👥</span>Payroll (Attendance)</button>
   <button class="navbtn" data-tab="regHub"><span class="ic">📚</span>Register</button>
   <button class="navbtn" data-tab="acct" data-acct="ledger"><span class="ic">📖</span>Ledgers</button>
   <button class="navbtn" data-tab="acct" data-acct="tally"><span class="ic">🔄</span>Software Data Import Export</button>
@@ -840,7 +841,7 @@ const RESTRICTABLE_TABS = [
   , { key:'approvals', label:'Approvals' }
   , { key:'stock', label:'Stock Summary' }
   , { key:'vouchers', label:'Vouchers' }
-  , { key:'production', label:'Manufacturing (Production)' }
+  , { key:'production', label:'Manufacturing (Production)' }, { key:'payroll', label:'Payroll (Attendance)' }
   , { key:'gst', label:'GST Reports' }
   , { key:'fin', label:'Financial Reports' }
 ];
@@ -858,6 +859,7 @@ function canAccessTab(tabKey){
   if(!currentStaff) return false;
   if(isCustomerUser_()) return tabKey === 'custCatalog' || tabKey === 'custOrders';
   if(tabKey === 'custCatalog' || tabKey === 'custOrders') return false;
+  if(tabKey === 'docs') return canAccessTab('vouchers');
   if(tabKey === 'acctHub') return canAccessTab('acct') || canAccessTab('vouchers') || canAccessTab('fin');
   if(tabKey === 'regHub') return canAccessTab('acct') || canAccessTab('vouchers');
   if(tabKey === 'orderHub') return ['book','dispatchedOrders','pendingOrders'].some(canAccessTab);
@@ -1912,10 +1914,12 @@ function groupBarPaint_(main){
 try{ const jc = (new URLSearchParams(location.search).get('join') || '').trim().toUpperCase(); if(jc) localStorage.setItem('ssa_join', jc); }catch(e){}
 
 /* =====================  REGISTER (one tab with every register)  ===================== */
-const REGS_ = [['sale', '📒', 'Sale Register'], ['purchase', '📚', 'Purchase Register'], ['cn', '↩️', 'Credit Note Register'], ['dn', '↪️', 'Debit Note Register'], ['pay', '💸', 'Payment Register'], ['rcpt', '💵', 'Receipt Register'], ['jv', '📒', 'Journal Register'], ['contra', '🔁', 'Contra Register'], ['out', '⏳', 'Outstanding (bill-wise)'], ['ledger', '📖', 'Ledgers']];
+const REGS_ = [['sale', '📒', 'Sale Register'], ['purchase', '📚', 'Purchase Register'], ['cn', '↩️', 'Credit Note Register'], ['dn', '↪️', 'Debit Note Register'], ['pay', '💸', 'Payment Register'], ['rcpt', '💵', 'Receipt Register'], ['jv', '📒', 'Journal Register'], ['contra', '🔁', 'Contra Register'], ['out', '⏳', 'Outstanding (bill-wise)'], ['docs', '📄', 'Estimate / Challan / Material'], ['agent', '🤝', 'Agent Commission'], ['ledger', '📖', 'Ledgers']];
 function openReg_(k){
   navCtx_ = 'reg';
   if(k === 'ledger'){ currentTab = 'acct'; acctView = 'ledger'; }
+  else if(k === 'docs'){ currentTab = 'docs'; docKind_ = 'estimate'; }
+  else if(k === 'agent'){ currentTab = 'docs'; docKind_ = 'agent'; }
   else if(['sale', 'purchase', 'cn', 'dn'].includes(k)){ currentTab = 'acct'; acctView = { sale:'sales', purchase:'purchases', cn:'cnotes', dn:'dnotes' }[k]; }
   else { currentTab = 'vouchers'; vchView = { pay:'payment', rcpt:'receipt', jv:'journal', contra:'contra', out:'out' }[k]; }
   render();
@@ -2072,7 +2076,7 @@ async function bigHydrate_(){
   if(!keys.length) return false;
   const setters = {
     ssa_acctInvoices:v=>{ acctInvoices = v; }, ssa_acctParties:v=>{ acctParties = v; }, ssa_stockItems:v=>{ stockItems = v; },
-    ssa_stockGroups:v=>{ stockGroups = v; }, ssa_acctVouchers:v=>{ acctVouchers = v; }, ssa_acctProd:v=>{ acctProd = v; },
+    ssa_stockGroups:v=>{ stockGroups = v; }, ssa_acctVouchers:v=>{ acctVouchers = v; }, ssa_acctProd:v=>{ acctProd = v; }, ssa_acctPay:v=>{ acctPay = v; }, ssa_acctDocs:v=>{ acctDocs = v; },
     ssa_acctLedgers:v=>{ acctLedgers = v || {}; }, ssa_acctOpening:v=>{ acctOpening = v || {}; }, ssa_acctNumbering:v=>{ acctNumbering = v || {}; }
   };
   let changed = false;
@@ -2821,7 +2825,7 @@ function render(){
   updateDatalists();
   if(!pushTried_ && !isCustomerUser_()){ pushTried_ = true; registerPush_(); }
   document.body.classList.remove('nologin');
-  main.className = (currentTab==='dashboard' || currentTab==='catalog' || currentTab==='custCatalog' || ['acct','acctHub','fin','gst','stock','vouchers','regHub','production'].includes(currentTab)) ? 'wide' : '';
+  main.className = (currentTab==='dashboard' || currentTab==='catalog' || currentTab==='custCatalog' || ['acct','acctHub','fin','gst','stock','vouchers','regHub','production', 'payroll', 'docs'].includes(currentTab)) ? 'wide' : '';
   document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active', navActive_(b)));
   const actBtn = document.querySelector('.navbtn.active'), pt = document.getElementById('pageTitle');
   if(pt) pt.textContent = actBtn && actBtn.lastChild ? actBtn.lastChild.textContent.trim() : '';
@@ -2845,6 +2849,8 @@ function render(){
   else if(currentTab==='stock') renderStock(main);
   else if(currentTab==='vouchers') renderVouchers(main);
   else if(currentTab==='production') prodView_(main);
+  else if(currentTab==='payroll') payView(main);
+  else if(currentTab==='docs') docView(main);
   else if(currentTab==='gst') renderGstTab(main);
   else if(currentTab==='fin') renderFin(main);
   else if(currentTab==='acctHub') renderAcctHub(main);
@@ -8125,7 +8131,7 @@ async function dataPull_(){
   if(!sb || !navigator.onLine || !sbFirmId_() || Date.now() - dataPulledAt_ < 20000) return false;
   dataPulledAt_ = Date.now();
   let changed = false;
-  const defs = [['acctInvoices', v=>{ acctInvoices = v; }], ['acctParties', v=>{ acctParties = v; }], ['stockItems', v=>{ stockItems = v; }], ['stockGroups', v=>{ stockGroups = v; }], ['acctNumbering', v=>{ acctNumbering = v; }], ['acctVouchers', v=>{ acctVouchers = v; }], ['acctProd', v=>{ acctProd = v; }], ['acctLedgers', v=>{ acctLedgers = v || {}; }], ['acctOpening', v=>{ acctOpening = v || {}; }]];
+  const defs = [['acctInvoices', v=>{ acctInvoices = v; }], ['acctParties', v=>{ acctParties = v; }], ['stockItems', v=>{ stockItems = v; }], ['stockGroups', v=>{ stockGroups = v; }], ['acctNumbering', v=>{ acctNumbering = v; }], ['acctVouchers', v=>{ acctVouchers = v; }], ['acctProd', v=>{ acctProd = v; }], ['acctPay', v=>{ acctPay = v; }], ['acctDocs', v=>{ acctDocs = v; }], ['acctLedgers', v=>{ acctLedgers = v || {}; }], ['acctOpening', v=>{ acctOpening = v || {}; }]];
   for(const [k, set] of defs){
     if(isKeyBusy_(k)) continue;
     const before = lsGetBig_('ssa_' + k);
@@ -8163,6 +8169,7 @@ function stockCalc_(upto){   // stock position of every item, worked out from th
       else { m.outQ += q; }
     });
   });
+  if(typeof docApply_ === 'function') docApply_(mv, get, upto);     // Material In / Out
   prodApply_(mv, get, upto);     // production: raw materials go out, the finished item comes in at their cost
   const rows = [], seen = new Set();
   stockItems.forEach(it=>{
@@ -8373,6 +8380,10 @@ try{ acctLedgers = JSON.parse(localStorage.getItem('ssa_acctLedgers') || '{}') |
 function finSaveSettings_(){ try{ storageSet('acctLedgers', JSON.stringify(acctLedgers)); storageSet('acctOpening', JSON.stringify(acctOpening)); }catch(e){} }
 let acctVouchers = [];
 try{ acctVouchers = JSON.parse(localStorage.getItem('ssa_acctVouchers') || '[]') || []; }catch(e){ acctVouchers = []; }
+let acctDocs = [];      // Estimate / Receipt Note / Delivery Challan / Material In / Material Out
+try{ acctDocs = JSON.parse(localStorage.getItem('ssa_acctDocs') || '[]') || []; }catch(e){ acctDocs = []; }
+let acctPay = [];       // payroll: staff profiles, groups, cost centres, attendance vouchers (field t = emp/grp/cc/att)
+try{ acctPay = JSON.parse(localStorage.getItem('ssa_acctPay') || '[]') || []; }catch(e){ acctPay = []; }
 let acctProd = [], prodCostMap_ = {};     // production (BOM) entries: raw materials -> finished item
 try{ acctProd = JSON.parse(localStorage.getItem('ssa_acctProd') || '[]') || []; }catch(e){ acctProd = []; }
 const VCH_LABEL_ = { payment:'Payment', receipt:'Receipt', journal:'Journal', contra:'Contra' };
@@ -8737,7 +8748,7 @@ function finEntries_(){
 function finEntriesRaw_(){      // every sale / purchase / voucher turned into plain debit-credit lines
   const f = firm_(), E = [], O = finOpening_();
   let ctx = null;
-  const push = (date, name, grp, dr, cr)=>{ dr = r2_(dr); cr = r2_(cr); if(dr || cr) E.push({ date, name, grp, dr, cr, type:ctx ? ctx.type : 'Opening', no:ctx ? ctx.no : '', note:ctx ? ctx.note : '' }); };
+  const push = (date, name, grp, dr, cr)=>{ dr = r2_(dr); cr = r2_(cr); if(dr || cr) E.push({ date, name, grp, dr, cr, cc:ctx ? (ctx.cc || '') : '', type:ctx ? ctx.type : 'Opening', no:ctx ? ctx.no : '', note:ctx ? ctx.note : '' }); };
   const START = '0000-00-00';
   push(START, 'Cash', 'cash', O.cash, 0); push(START, 'Bank', 'bank', O.bank, 0); push(START, 'Fixed assets', 'fixed', O.fixed, 0);
   push(START, 'Opening stock', 'ostock', O.stock, 0); push(START, 'Loans', 'loan', 0, O.loans);
@@ -8747,7 +8758,7 @@ function finEntriesRaw_(){      // every sale / purchase / voucher turned into p
   const claimOk = f.type === 'regular';
   acctInvoices.forEach(inv=>{
     if(!inv || inv.status === 'cancelled') return;
-    ctx = { type:KIND_LABEL_[inv.kind] || inv.kind, no:inv.no, note:inv.partyName || '' };
+    ctx = { type:KIND_LABEL_[inv.kind] || inv.kind, no:inv.no, note:inv.partyName || '', cc:inv.cc || '' };
     const d = inv.date, party = (inv.partyName || 'Cash'), taxable = Number(inv.taxable) || 0, total = Number(inv.total) || 0;
     const tax = r2_((Number(inv.cgst) || 0) + (Number(inv.sgst) || 0) + (Number(inv.igst) || 0)), exs = (inv.extras || []).filter(e=>e && e.ledger && Number(e.amt)), exSum = r2_(exs.reduce((t, e)=>t + Number(e.amt), 0)), ro = r2_(total - taxable - tax - exSum);
     const exPost = ()=>{ exs.forEach(e=>{ const a = Number(e.amt), k = inv.kind, cr = (k === 'sale' && a > 0) || (k === 'credit_note' && a < 0) || (k === 'purchase' && a < 0) || (k === 'debit_note' && a > 0), g = ledgerGroupOf_(e.ledger) || (cr ? 'iinc' : 'iexp'); push(d, e.ledger, g, cr ? 0 : Math.abs(a), cr ? Math.abs(a) : 0); }); };
@@ -8772,7 +8783,7 @@ function finEntriesRaw_(){      // every sale / purchase / voucher turned into p
   });
   acctVouchers.forEach(v=>{
     if(!v || v.status === 'cancelled') return;
-    ctx = { type:VCH_LABEL_[v.kind] || v.kind, no:v.no, note:v.narration || v.party || '' };
+    ctx = { type:VCH_LABEL_[v.kind] || v.kind, no:v.no, note:v.narration || v.party || '', cc:v.cc || '' };
     const d = v.date;
     if(v.kind === 'journal'){
       (v.lines || []).forEach(l=>{ const g = ledgerGroupOf_(l.ledger) || l.grp || 'iexp'; push(d, l.ledger, g, Number(l.dr) || 0, Number(l.cr) || 0); });
@@ -8784,6 +8795,8 @@ function finEntriesRaw_(){      // every sale / purchase / voucher turned into p
     if(v.kind === 'receipt'){ push(d, mode[0], mode[1], amt, 0); push(d, v.party, g, 0, amt); }
     else { push(d, mode[0], mode[1], 0, amt); push(d, v.party, g, amt, 0); }
   });
+  if(typeof agentPost_ === 'function') agentPost_(push, c=>{ ctx = c; });
+  if(typeof payPost_ === 'function') payPost_(push, c=>{ ctx = c; });
   return E;
 }
 function finCompute_(from, to){
@@ -9160,6 +9173,7 @@ function acctFormTally_(){
       <tbody>${d.lines.map((l, i)=>acctRowTally_(l, i, taxCol)).join('')}</tbody>
       <tfoot><tr><td colspan="${(taxCol ? 4 : 3) + ((window.catCellHtml_ && d.kind === 'purchase') ? 1 : 0)}" style="text-align:right;font-weight:700;">Total</td><td id="tvQty" style="font-weight:700;padding:6px;"></td><td colspan="4"></td><td class="amt" id="tvSum"></td><td></td></tr></tfoot></table></div>
     <div style="margin-top:6px;"><button class="btn-pill ghost" onclick="tvFocusNext_={r:acctDraft_.lines.length,c:'desc'};acctAddLine_()">＋ ${BT_('Add item','आइटम जोड़ें')}</button> <button class="btn-pill ghost" onclick="acctNewItem_()">＋ ${BT_('New stock item','नया स्टॉक आइटम')} (Alt+C)</button>${(window.catMultiBtn_ && d.kind === 'purchase') ? ' ' + catMultiBtn_() : ''}</div>
+    ${payCcFld_(true, fld)}
     ${fld(BT_('Narration','नैरेशन'), `<input class="tv-nar" style="flex:1;max-width:620px;" value="${escapeHtml(d.note || '')}" oninput="acctDraft_.note=this.value">`)}
     <div id="acctTot" class="acct-tot"></div><div id="acctMsg"></div>`;
   const edit = !!acctEditId_;
@@ -9220,6 +9234,7 @@ function acctForm_(){
     <div id="acctLines">${d.lines.map((l, i)=>acctLineHtml_(l, i, taxCol)).join('')}</div>
     <button class="btn-pill alt" onclick="acctAddLine_()">＋ ${BT_('Add item','आइटम जोड़ें')}</button>${(window.catMultiBtn_ && d.kind === 'purchase') ? ' ' + catMultiBtn_() : ''}
     <div id="acctTot" class="acct-tot"></div>
+    ${payCcFld_(false)}
     <label style="margin-top:8px;display:block;">${BT_('Note (optional)','नोट (वैकल्पिक)')}</label><input value="${escapeHtml(d.note || '')}" oninput="acctDraft_.note=this.value">
     <div id="acctMsg"></div>
     <button class="primary" style="margin-top:12px;" onclick="acctSaveInvoice_()">💾 ${BT_('Save','सेव करें')}</button>`;
@@ -10485,6 +10500,7 @@ function ledgerForm_(o){
   if(ex && ex.kind === 'ledger'){ lk = ex.key; m = lgMeta_(lk); }
   if(ex && !p && !lk){ alert('Ledger not found.'); return; }
   const base = { name:o.name || '', under:o.under || (o.kind && isPur_(o.kind) ? 'Sundry Creditors' : 'Sundry Debtors'), addr:'', state:(f && f.state) || '', country:'India', pincode:'', whatsapp:'', gstin:'', reg:'unregistered', pan:'', open:'', side:'Dr', editKind:'', editKey:'', origName:'' };
+  if(p) Object.assign(base, { agent:p.agent || '', agentPct:p.agentPct || '', agentFrom:p.agentFrom || '', agentPan:p.agentPan || '' });
   if(p) Object.assign(base, { name:p.name, under:partyGroup_(p), addr:p.addr || '', state:p.state || '', country:p.country || 'India', pincode:p.pincode || '', whatsapp:p.whatsapp || '', gstin:p.gstin || '', reg:p.reg || (p.gstin ? 'regular' : 'unregistered'), pan:p.pan || '', open:p.open ? String(p.open) : '', editKind:'party', editKey:p.id, origName:p.name });
   if(lk){ const g = acctLedgers[lk], u = m.parent || (LEDGER_UNDER_.find(x=>x[1] === g) || ['Indirect Expenses'])[0], op = Number(m.open) || 0; Object.assign(base, { name:m.name || lgDispMap_()[lk] || tNice_(lk), under:u, open:op ? String(Math.abs(op)) : '', side:op < 0 ? 'Cr' : 'Dr', editKind:'ledger', editKey:lk, origName:m.name || lgDispMap_()[lk] || tNice_(lk) }); }
   tdsLoad_(base, p ? p.tds : (m && m.tds));
@@ -10518,7 +10534,7 @@ function lgRender_(focusId){
     f('GSTIN / UIN', `<input id="lgGstin" maxlength="15" style="text-transform:uppercase;width:190px;" value="${h_(d.gstin)}" oninput="lgGstin_(this.value)"> ${gOk}`) +
     f('Registration type', `<select onchange="lgDraft_.reg=this.value"><option value="regular" ${d.reg === 'regular' ? 'selected' : ''}>Regular</option><option value="composition" ${d.reg === 'composition' ? 'selected' : ''}>Composition</option><option value="unregistered" ${d.reg === 'unregistered' ? 'selected' : ''}>Unregistered / Consumer</option></select>`) +
     f('PAN / IT no.', `<input value="${h_(d.pan)}" maxlength="10" style="text-transform:uppercase;width:150px;" oninput="lgDraft_.pan=this.value.toUpperCase()">`) +
-    `<div class="subtle" style="font-size:12px;">GSTIN gives the State and PAN automatically. The name and address are not fetched from the GST portal; please type them.</div>` + tdsBlockHtml_(d)
+    `<div class="subtle" style="font-size:12px;">GSTIN gives the State and PAN automatically. The name and address are not fetched from the GST portal; please type them.</div>` + tdsBlockHtml_(d) + (typeof agBlockHtml_ === 'function' ? agBlockHtml_(d) : '')
     : `<div class="subtle" style="font-size:13px;line-height:1.6;max-width:420px;">Ledgers such as Salary, Commission, Rent, Bank, Loan or Capital need only a name and the group they sit under. Use them in Payment, Receipt and Journal vouchers.</div>` + tdsBlockHtml_(d);
   ov.innerHTML = `<div class="tv-top"><span>Ledger ${edit ? 'Alteration' : 'Creation'}</span><b>${h_(firm_().name || 'BahiAi')} (Running)</b><button class="tv-x" onclick="lgQuit_()">✕</button></div>
     <div class="tv-main"><div class="tv-form" style="display:flex;gap:30px;flex-wrap:wrap;align-items:flex-start;"><div style="flex:1;min-width:300px;">${left}</div><div style="flex:1;min-width:320px;">${right}</div></div></div>
@@ -10540,7 +10556,8 @@ function lgSave_(){
     if(d.gstin && !gstinValid_(d.gstin)) return err('GSTIN is not valid. Check it or clear it.');
     if(d.reg !== 'unregistered' && !d.gstin) return err('Regular and Composition parties need a GSTIN. Choose Unregistered if there is none.');
     if(d.whatsapp && d.whatsapp.length !== 10) return err('WhatsApp number must be 10 digits.');
-    const rec = { name, gstin:d.gstin, state:d.state, addr:d.addr.trim(), pincode:d.pincode, country:d.country, whatsapp:d.whatsapp, reg:d.reg, pan:d.pan, group:d.under, open:openN, tds:tdsSave_(d), rcm:d.rcm === 'yes' ? 'yes' : 'no', rcmRate:Number(d.rcmRate) > 0 ? Number(d.rcmRate) : 18 };
+    const rec = { name, gstin:d.gstin, state:d.state, addr:d.addr.trim(), pincode:d.pincode, country:d.country, whatsapp:d.whatsapp, reg:d.reg, pan:d.pan, group:d.under, open:openN, tds:tdsSave_(d), rcm:d.rcm === 'yes' ? 'yes' : 'no', rcmRate:Number(d.rcmRate) > 0 ? Number(d.rcmRate) : 18, agent:d.under === 'Sundry Debtors' ? String(d.agent || '').trim() : '', agentPct:d.under === 'Sundry Debtors' ? (Number(d.agentPct) || 0) : 0, agentFrom:d.agentFrom || '', agentPan:String(d.agentPan || '').trim().toUpperCase() };
+    if(rec.agent){ if(!(rec.agentPct > 0)) return err('Enter the commission % for the agent.'); if(rec.agentPan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(rec.agentPan)) return err('Agent PAN is not valid (10 characters, e.g. ABCDE1234F).'); const ak = lc_(rec.agent); if(ak === low || acctParties.some(x=>lc_(x.name) === ak && !own(ak)) || (acctLedgers[ak] && acctLedgers[ak] !== 'liab') || DEFAULT_LEDGER_GROUPS_[ak]) return err('The agent name is already used as another ledger. Use a different agent name (add city or ID).'); }
     // obj is function-scoped (var below)
     if(edit){
       const p = acctParties.find(x=>x.id === d.editKey); if(!p) return err('Ledger not found.');
@@ -10612,11 +10629,13 @@ function gwPick_(mode){
   }, false);
 }
 function gwVoucherPick_(){
-  const T = [['Sales', 'F8', 'sale'], ['Purchase', 'F9', 'purchase'], ['Receipt', 'F6', 'receipt'], ['Payment', 'F5', 'payment'], ['Journal', 'F7', 'journal'], ['Contra', 'F4', 'contra'], ['Manufacturing (Production)', '', 'production'], ['Credit Note', 'Ctrl+F8', 'credit_note'], ['Debit Note', 'Ctrl+F9', 'debit_note']];
+  const T = [['Sales', 'F8', 'sale'], ['Purchase', 'F9', 'purchase'], ['Receipt', 'F6', 'receipt'], ['Payment', 'F5', 'payment'], ['Journal', 'F7', 'journal'], ['Contra', 'F4', 'contra'], ['Manufacturing (Production)', '', 'production'], ['Attendance (Payroll)', '', 'attendance'], ['Estimate Invoice', '', 'estimate'], ['Receipt Note', '', 'receipt_note'], ['Delivery Challan', '', 'challan'], ['Material In', '', 'mat_in'], ['Material Out', '', 'mat_out'], ['Credit Note', 'Ctrl+F8', 'credit_note'], ['Debit Note', 'Ctrl+F9', 'debit_note']];
   gwSelector_('Vouchers - select type', T.map(x=>({ label:x[0], sub:x[1] })), i=>{
     gwDone_(); const k = T[i][2];
     if(['receipt', 'payment', 'journal', 'contra'].includes(k)){ navCtx_ = ''; vchOpen_(k); return; }
     if(k === 'production'){ navCtx_ = ''; prodOpen_(); return; }
+    if(k === 'attendance'){ navCtx_ = ''; payAttOpen_(); return; }
+    if(typeof DOC_KINDS_ !== 'undefined' && DOC_KINDS_[k]){ navCtx_ = ''; docOpen_(k); return; }
     if(!firm_().ok){ alert('First set your GST details in Alter Company.'); openBizProfile(); return; }
     navCtx_ = ''; acctOpen_(k);
   }, false);
@@ -10626,8 +10645,10 @@ function gwVoucherPick_(){
 let gwView = 'menu', gwQ = '', gwType = 'all', gwSel = 0, gwCtx_ = false, gwDay = null;
 const GW_MENU_ = [
   ['MASTER PART', [['Create', 'C', 'create'], ['Alter', 'A', 'alter'], ['Alter All', 'L', 'alterAll'], ['Inventory & Accounting Groups', 'G', 'groups']]],
-  ['TRANSACTION PART', [['Vouchers', 'V', 'vouchers'], ['Day Book', 'K', 'daybook']]],
-  ['REPORT PART', [['Balance Sheet', 'B', 'bs'], ['Profit & Loss A/c', 'P', 'pl'], ['Trial Balance', 'T', 'tb'], ['Stock Summary', 'S', 'stock'], ['Stock Movement', 'H', 'movement'], ['Outstanding (bill-wise)', 'O', 'out'], ['Display More Reports', 'D', 'regs']]],
+  ['TRANSACTION PART', [['Vouchers', 'V', 'vouchers'], ['Payroll (Attendance)', 'W', 'payroll'], ['Day Book', 'K', 'daybook']]],
+  ['FINANCIAL REPORTS', [['Balance Sheet', 'B', 'bs'], ['Profit & Loss A/c', 'P', 'pl'], ['Trial Balance', 'T', 'tb'], ['Ratio Analysis', 'I', 'ratio']]],
+  ['TRACK STOCK INVENTORY', [['Stock Movement', 'H', 'movement'], ['Stock Summary', 'S', 'stock'], ['Track Items Analysis', 'E', 'trackitem']]],
+  ['REGISTERS & LEDGERS', [['All Register and Ledger Reports', 'D', 'regs']]],
   ['TAX REPORTS', [['GSTR-1 - check & export', '1', 'g1'], ['GSTR-2B - check & export', '2', 'g2'], ['GSTR-3B - check & export', '3', 'g3'], ['TDS Report', 'R', 'tds'], ['TDS Rules & Calculator', 'U', 'tdscalc']]],
   ['UTILITY PART', [['Alter Company (GST, HSN & rate defaults)', 'Y', 'company'], ['Software Data Import Export', 'X', 'tally'], ['Voucher Numbering', 'M', 'vnum'], ['Opening Balances', 'N', 'opening']]]
 ];
@@ -10637,6 +10658,9 @@ function gwGo_(k){
   if(k === 'create' || k === 'alter') return gwPick_(k);
   if(k === 'alterAll' || k === 'groups' || k === 'daybook'){ gwView = k; gwQ = ''; render(); return; }
   if(k === 'vouchers') return gwVoucherPick_();
+  if(k === 'payroll') return go('payroll', ()=>{ payTab_ = 'emps'; payView_ = ''; });
+  if(k === 'ratio') return go('fin', ()=>{ finView = 'ratio'; });
+  if(k === 'trackitem') return go('stock', ()=>{ stockView = 'track'; });
   if(k === 'vnum') return vnumForm_();
   if(k === 'bs') return go('fin', ()=>{ finView = 'bs'; });
   if(k === 'pl') return go('fin', ()=>{ finView = 'pl'; });
@@ -10668,10 +10692,11 @@ function renderAcctHub(main){
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const dmyFull = iso=>{ const x = dmy_(iso); return x.replace(/^0/, ''); };
   let i = 0;
-  const menu = GW_MENU_.map(s=>`<div class="gw-sec">${s[0]}</div>` + s[1].map(it=>{
+  const GWC_ = [['#1e88e5', '#e8f2fd'], ['#43a047', '#eaf6ea'], ['#fb8c00', '#fff3e3'], ['#8e24aa', '#f5e9f8'], ['#00897b', '#e3f5f2'], ['#e53935', '#fdeaea'], ['#6d4c41', '#f3ece9']];
+  const menu = GW_MENU_.map((s, si)=>{ const c = GWC_[si % GWC_.length]; return `<div class="gw-sec${s[0] === 'TRACK STOCK INVENTORY' ? ' bold' : ''}" style="--c:${c[0]};--cb:${c[1]}">${s[0]}</div>` + s[1].map(it=>{
     const idx = it[0].toUpperCase().indexOf(it[1]), lab = idx >= 0 ? h_(it[0].slice(0, idx)) + '<u>' + h_(it[0][idx]) + '</u>' + h_(it[0].slice(idx + 1)) : h_(it[0]);
-    return `<button class="gw-it ${i++ === gwSel ? 'sel' : ''}" data-gw="${it[2]}" data-k="${it[1]}" onclick="gwSel=${i - 1};gwGo_('${it[2]}')">${lab}</button>`;
-  }).join('')).join('');
+    return `<button class="gw-it ${i++ === gwSel ? 'sel' : ''}" style="--c:${c[0]}" data-gw="${it[2]}" data-k="${it[1]}" onclick="gwSel=${i - 1};gwGo_('${it[2]}')">${lab}</button>`;
+  }).join(''); }).join('');
   main.innerHTML = `<div class="gw-wrap"><div class="gw-left"><div class="gw-brand">🏛️ Accounting</div>
       <small>CURRENT PERIOD</small><b>${dmyFull(fy.start)} to ${dmyFull(fy.end)}</b>
       <small>CURRENT DATE</small><b>${days[d.getDay()]}, ${dmyFull(todayIso_())}</b>
@@ -10774,7 +10799,7 @@ function proApply_(){
   document.body.classList.toggle('pro-acct', !!proAcct_);
   document.querySelectorAll('.navbtn').forEach(b=>{
     const t = b.dataset.tab, a = b.dataset.acct;
-    const hide = (t === 'acct' && ['newsale', 'newpur', 'ledger', 'tally'].includes(a)) || ['vouchers', 'regHub', 'gst', 'fin', 'stock', 'production'].includes(t);
+    const hide = (t === 'acct' && ['newsale', 'newpur', 'ledger', 'tally'].includes(a)) || ['vouchers', 'regHub', 'gst', 'fin', 'stock', 'production', 'payroll', 'docs'].includes(t);
     if(hide) b.setAttribute('data-pro-hide', '1');
   });
 }
@@ -11443,7 +11468,7 @@ async function delCoBackup_(){
   try{
     delCoMsg_(`<div class="msg">${BT_('Preparing backup…', 'बैकअप तैयार हो रहा है…')}</div>`);
     const data = await bkCollect_(false);
-    data.full = { acctVouchers:acctVouchers, stockItems:stockItems, stockGroups:stockGroups, acctLedgers:acctLedgers, acctOpening:acctOpening, acctNumbering:acctNumbering, companyProfile:bizProfile };
+    data.full = { acctDocs:acctDocs, acctPay:acctPay, acctProd:acctProd, acctVouchers:acctVouchers, stockItems:stockItems, stockGroups:stockGroups, acctLedgers:acctLedgers, acctOpening:acctOpening, acctNumbering:acctNumbering, companyProfile:bizProfile };
     data.note = 'Taken before deleting the company. Catalog photos stored online are not inside this file.';
     bkDownload_(new Blob([JSON.stringify(data)], { type:'application/json' }), 'FULL-' + bkBase_() + '.json');
     bkMarkDone_(); delCoBacked_ = true; delCoPaint_(`<div class="msg ok">✅ ${BT_('Backup downloaded. Please check that the file is saved on this device, then press Next.', 'बैकअप डाउनलोड हो गया। देख लें कि फाइल इस डिवाइस में सेव है, फिर आगे दबाएं।')}</div>`);
@@ -11454,7 +11479,7 @@ async function delCoRun_(){
   if(!delCoBacked_ || !isOwnerUser_()) return;
   delCoStep_ = 5; delCoPaint_();
   try{
-    bookings = []; activityLog = []; catalog = []; acctInvoices = []; acctParties = []; acctVouchers = []; acctProd = []; stockItems = []; stockGroups = []; acctLedgers = {}; acctOpening = {}; acctNumbering = {};
+    bookings = []; activityLog = []; catalog = []; acctInvoices = []; acctParties = []; acctVouchers = []; acctProd = []; acctPay = []; acctDocs = []; stockItems = []; stockGroups = []; acctLedgers = {}; acctOpening = {}; acctNumbering = {};
     await saveData(); await saveActivity(); await saveCatalog(); acctSave_(); stockSave_(); vchSave_(); finSaveSettings_();
     await storageSet('acctNumbering', '{}');
     bizApply_({}); await storageSet('companyProfile', '{}');
@@ -11659,6 +11684,18 @@ function mvRows_(){
       if(out) pr.out += qty; else pr.inn += qty; if(p.date < pr.first) pr.first = p.date; if(p.date > pr.last) pr.last = p.date;
     };
     (p.inputs || []).forEach(r=>add(r.item, Number(r.qty) || 0, true)); add(p.item, Number(p.qty) || 0, false);
+  });
+  (acctDocs || []).forEach(d=>{      // Material In / Out also show in the movement report
+    if(!d || d.status === 'cancelled' || (d.kind !== 'mat_in' && d.kind !== 'mat_out') || d.date < from || d.date > to || pq) return;
+    (d.lines || []).forEach(l=>{
+      const k = lc_(l.desc), qty = Number(l.qty) || 0, out = d.kind === 'mat_out'; if(!k || !(qty > 0)) return; const it = gOf[k], grp = it ? (it.group || '') : '';
+      if(mv_.group && grp !== mv_.group) return; if(q && !k.includes(q)) return;
+      const o = by[k] = by[k] || { name:String(l.desc).trim(), group:grp, unit:(it && it.unit) || '', out:0, inn:0, rows:[], parties:{} }, pn = out ? 'Material Out' : 'Material In';
+      if(out) o.out += qty; else o.inn += qty;
+      o.rows.push({ date:d.date, kind:d.kind, no:d.no, party:pn, qty, rate:Number(l.rate) || 0, amt:qty * (Number(l.rate) || 0), out });
+      const pr = o.parties[pn] = o.parties[pn] || { name:pn, out:0, inn:0, first:d.date, last:d.date };
+      if(out) pr.out += qty; else pr.inn += qty; if(d.date < pr.first) pr.first = d.date; if(d.date > pr.last) pr.last = d.date;
+    });
   });
   return Object.values(by).sort((a, b)=>(a.group + a.name).localeCompare(b.group + b.name));
 }
@@ -12157,7 +12194,7 @@ document.addEventListener('scroll', ()=>{ if(szTgt_) szHide_(); }, true);
   new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(n=>{ if(isOv(n)) setTimeout(()=>addBack(n), 0); }))).observe(document.body, { childList:true });
   function backBarFix_(){
     if(window.innerWidth >= 900) return;
-    const main = document.getElementById('main'); if(!main || !['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub', 'production'].includes(currentTab)) return;
+    const main = document.getElementById('main'); if(!main || !['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub', 'production', 'payroll', 'docs'].includes(currentTab)) return;
     if(main.querySelector('.back-bar') || !canAccessTab('acctHub')) return;
     if(main.firstElementChild && /My Accounting/.test(main.firstElementChild.textContent)) return;
     const bar = document.createElement('div'); bar.className = 'back-bar'; bar.style.cssText = 'padding:8px 10px 0;';
@@ -12187,7 +12224,7 @@ document.addEventListener('scroll', ()=>{ if(szTgt_) szHide_(); }, true);
     if(!armed || !mobile()) return;
     const ov = overlays();
     if(ov.length){ ov[ov.length - 1].remove(); rearm(); return; }                       // 1) close the top pop-up
-    const acctTabs = ['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub', 'production'];
+    const acctTabs = ['acct', 'vouchers', 'fin', 'gst', 'stock', 'regHub', 'production', 'payroll', 'docs'];
     try{
       if(currentTab === 'acctHub' && typeof gwView !== 'undefined' && gwView !== 'menu'){ gwView = 'menu'; render(); rearm(); return; }
       if(acctTabs.includes(currentTab) && canAccessTab('acctHub')){ gwCtx_ = false; gwView = 'menu'; currentTab = 'acctHub'; render(); rearm(); return; }   // 2) accounting screen -> Accounting hub
@@ -14571,7 +14608,7 @@ function eiJson_(id){
 </script>
 <script>
 /* ==== SAFE DATA: offline auto-backup, full backup/restore, recycle bin, terms ==== */
-const SAFE_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'acctProd', 'acctLedgers', 'acctOpening', 'acctNumbering', 'stockItems', 'stockGroups', 'bookings', 'activityLog', 'companyProfile'];
+const SAFE_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'acctProd', 'acctPay', 'acctDocs', 'acctLedgers', 'acctOpening', 'acctNumbering', 'stockItems', 'stockGroups', 'bookings', 'activityLog', 'companyProfile'];
 const SAFE_TERMS_V_ = 'T1-2026-12';
 const safeOk_ = ()=>!!(typeof currentStaff !== 'undefined' && currentStaff && !(typeof isCustomerUser_ === 'function' && isCustomerUser_()));
 const safeLs_ = (k, v)=>{ try{ if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){} return null; };
@@ -14730,7 +14767,7 @@ async function safeCheck_(d){
   return '';
 }
 function safeSet_(k, v){
-  const m = { acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, acctProd:x=>{ acctProd = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, bookings:x=>{ bookings = x; }, activityLog:x=>{ activityLog = x; } };
+  const m = { acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, acctProd:x=>{ acctProd = x; }, acctPay:x=>{ acctPay = x; }, acctDocs:x=>{ acctDocs = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, bookings:x=>{ bookings = x; }, activityLog:x=>{ activityLog = x; } };
   if(m[k]) m[k](v);
   if(k === 'companyProfile'){ try{ if(typeof bizApply_ === 'function') bizApply_(v); }catch(e){} }
   storageSet(k, JSON.stringify(v));
@@ -14840,12 +14877,12 @@ function safeTermsOpen_(must){
 </script>
 <script>
 /* ==== SYNC GUARD: merge by record id (nobody's offline work overwrites another's), deletions as tombstones, auto-recover from cloud ==== */
-const SYNC_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'acctProd', 'stockItems', 'stockGroups'];
+const SYNC_KEYS_ = ['acctInvoices', 'acctParties', 'acctVouchers', 'acctProd', 'acctPay', 'acctDocs', 'stockItems', 'stockGroups'];
 const SYNC_OBJ_ = ['acctLedgers', 'acctOpening', 'acctNumbering'];
 const syncState_ = {}, syncForce_ = {}, syncApi0_ = window.apiJson_;   // syncApi0_ = the original cloud call
 const syncIdOf_ = x=>x && typeof x === 'object' ? (x.id != null ? String(x.id) : (x.name != null ? 'n:' + x.name : null)) : null;
 const syncH_ = s=>{ let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h; };
-const syncSetLive_ = (k, v)=>{ ({ acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, acctProd:x=>{ acctProd = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; } })[k](v); };
+const syncSetLive_ = (k, v)=>{ ({ acctInvoices:x=>{ acctInvoices = x; }, acctParties:x=>{ acctParties = x; }, acctVouchers:x=>{ acctVouchers = x; }, acctProd:x=>{ acctProd = x; }, acctPay:x=>{ acctPay = x; }, acctDocs:x=>{ acctDocs = x; }, stockItems:x=>{ stockItems = x; }, stockGroups:x=>{ stockGroups = x; }, acctLedgers:x=>{ acctLedgers = x; }, acctOpening:x=>{ acctOpening = x; }, acctNumbering:x=>{ acctNumbering = x; } })[k](v); };
 function syncTombLocal_(){ try{ return JSON.parse(localStorage.getItem('ssa_syncTomb') || '{}') || {}; }catch(e){ return {}; } }
 function syncTombSave_(t){ const cut = Date.now() - 120 * 86400000; Object.keys(t).forEach(k=>Object.keys(t[k] || {}).forEach(id=>{ if(t[k][id] < cut) delete t[k][id]; })); try{ localStorage.setItem('ssa_syncTomb', JSON.stringify(t)); }catch(e){} }
 function syncTombUnion_(a, b){ const o = {}; [a, b].forEach(t=>Object.keys(t || {}).forEach(k=>{ o[k] = o[k] || {}; Object.keys(t[k] || {}).forEach(id=>{ o[k][id] = Math.max(o[k][id] || 0, t[k][id] || 0); }); })); return o; }
@@ -15294,6 +15331,620 @@ function prodDelete_(id){ const p = acctProd.find(x=>x.id === id); if(!p || p.st
   try{ if(typeof DS_ITEMS_ !== 'undefined') DS_ITEMS_.push({ t:'Manufacturing (Production)', k:'production manufacturing bom raw material recipe bill of material banana utpadan प्रोडक्शन', need:'production', run:()=>{ if(dsNeed_('production')) goTab_('production'); } }); }catch(e){}
 })();
 
+</script>
+<script>
+/* ==== PAYROLL (ATTENDANCE): staff profiles, groups, monthly attendance voucher -> salary, cost centres, reports ==== */
+const payR_ = x=>Math.round((Number(x) || 0) * 100) / 100;
+let payTab_ = 'emps', payRep_ = 'months', payMonth_ = '', payDraft_ = null, payView_ = '', payCcView_ = '';
+const PAY_SAL_LEDGER_ = 'Salary & Wages';
+const PAY_L_ = { pf:'PF Payable', esic:'ESIC Payable', tds:'TDS Payable - Salary', erPf:'Employer PF Contribution', erEsic:'Employer ESIC Contribution' };
+const PAY_ER_PF_ = 12, PAY_ER_ESIC_ = 3.25, PAY_PF_CEIL_ = 15000, PAY_ESIC_CEIL_ = 21000;          // statutory defaults - check current rules with your CA
+const PAY_TDS_ = { std:75000, rebateLimit:1200000, cess:4, slabs:[[400000, 0], [800000, 5], [1200000, 10], [1600000, 15], [2000000, 20], [2400000, 25], [Infinity, 30]] };   // new regime (115BAC), FY 2026-27
+function payTdsYear_(income){                  // estimated yearly tax, new regime
+  const t = Math.max(0, income - PAY_TDS_.std); let tax = 0, lo = 0;
+  PAY_TDS_.slabs.forEach(sl=>{ if(t > lo) tax += (Math.min(t, sl[0]) - lo) * sl[1] / 100; lo = sl[0]; });
+  if(t <= PAY_TDS_.rebateLimit) tax = 0; else tax = Math.min(tax, t - PAY_TDS_.rebateLimit);       // rebate + marginal relief
+  return tax * (1 + PAY_TDS_.cess / 100);
+}
+function paySave_(){ try{ storageSet('acctPay', JSON.stringify(acctPay)); return true; }catch(e){ alert('Could not save.'); return false; } }
+const payL_ = t=>acctPay.filter(x=>x && x.t === t);
+const payEmp_ = id=>acctPay.find(x=>x && x.t === 'emp' && x.id === id) || null;
+const payName_ = (t, id)=>{ const x = acctPay.find(y=>y && y.t === t && y.id === id); return x ? x.name : ''; };
+const payDaysIn_ = m=>{ const p = String(m || '').split('-'); return p.length === 2 ? new Date(Number(p[0]), Number(p[1]), 0).getDate() : 30; };
+const payMLbl_ = m=>{ const p = String(m || '').split('-'); return p.length === 2 ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(p[1]) - 1] + ' ' + p[0] : (m || ''); };
+const payEsc_ = s=>escapeHtml(String(s == null ? '' : s));
+const payQ_ = s=>String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+function payNo_(date){
+  const pre = 'ATT/' + fyOf_(date).label + '/'; let max = 0;
+  payL_('att').forEach(p=>{ if(String(p.no || '').startsWith(pre)){ const n = parseInt(String(p.no).slice(pre.length), 10); if(n > max) max = n; } });
+  return pre + String(max + 1).padStart(4, '0');
+}
+function payEnsureStat_(){ let ch = false; [[PAY_L_.pf, 'liab'], [PAY_L_.esic, 'liab'], [PAY_L_.tds, 'liab'], [PAY_L_.erPf, 'iexp'], [PAY_L_.erEsic, 'iexp']].forEach(x=>{ const k = x[0].toLowerCase(); if(!acctLedgers[k]){ acctLedgers[k] = x[1]; ch = true; } }); if(ch){ try{ storageSet('acctLedgers', JSON.stringify(acctLedgers)); }catch(e){} } }
+function payEnsureLedger_(emp){ payEnsureStat_();
+  const k = emp.name.trim().toLowerCase(); if(!acctLedgers[k]){ acctLedgers[k] = 'liab'; try{ storageSet('acctLedgers', JSON.stringify(acctLedgers)); }catch(e){} }
+}
+/* ---- salary calculation ---- */
+function payCalc_(emp, d){
+  const wd = Number(d.workDays) || payDaysIn_(d.month), pr = Number(d.present) || 0, lv = Number(d.leave) || 0, ab = Number(d.absent) || 0;
+  const pl = Math.max(0, Number(emp.paidLeaves) || 0), paidLv = Math.min(lv, pl), unpaid = ab + Math.max(0, lv - pl);
+  const type = emp.type === 'daily' ? 'daily' : 'monthly', mon = Number(emp.monthly) || 0;
+  const perDay = Number(emp.perDay) > 0 ? Number(emp.perDay) : (type === 'monthly' && mon > 0 && wd > 0 ? mon / wd : 0);
+  const cut = Number(emp.leaveCut) > 0 ? Number(emp.leaveCut) : perDay;
+  let base, cutAmt = 0;
+  if(type === 'monthly'){ cutAmt = Math.min(mon, unpaid * cut); base = mon - cutAmt; } else base = (pr + paidLv) * perDay;
+  const hr = Number(emp.hourRate) > 0 ? Number(emp.hourRate) : perDay / 8;
+  const ot = (Number(d.otHours) || 0) * hr, bonus = Number(d.bonus) || 0, ded = Number(d.deduction) || 0;
+  const gross = Math.max(0, payR_(base + ot + bonus - ded));
+  let pf = 0, esic = 0, tds = 0, pfEr = 0, esicEr = 0;
+  if(emp.pf){ let w = Math.max(0, base); if(emp.pfCap !== false) w = Math.min(w, PAY_PF_CEIL_); pf = Math.round(w * (Number(emp.pfRate) || 12) / 100); if(emp.erOn !== false) pfEr = Math.round(w * PAY_ER_PF_ / 100); }
+  if(emp.esic && gross > 0 && gross <= PAY_ESIC_CEIL_){ esic = Math.ceil(gross * (Number(emp.esicRate) || 0.75) / 100 - 1e-9); if(emp.erOn !== false) esicEr = Math.ceil(gross * PAY_ER_ESIC_ / 100 - 1e-9); }
+  if(emp.tdsMode === 'auto') tds = Math.round(payTdsYear_((type === 'monthly' ? Math.max(mon, gross) : gross) * 12) / 12);
+  else if(emp.tdsMode === 'pct') tds = Math.round(gross * (Number(emp.tdsVal) || 0) / 100);
+  else if(emp.tdsMode === 'fixed') tds = Math.round(Number(emp.tdsVal) || 0);
+  const room = gross; pf = Math.min(pf, room); esic = Math.min(esic, room - pf); tds = Math.min(tds, Math.max(0, room - pf - esic));
+  return { wd, perDay:payR_(perDay), cutAmt:payR_(cutAmt), base:payR_(base), ot:payR_(ot), bonus, ded, unpaid, paidLv, hr:payR_(hr), type, mon, gross, pf, esic, tds, pfEr, esicEr, amount:Math.max(0, payR_(gross - pf - esic - tds)) };
+}
+/* ---- accounting: every attendance voucher becomes Dr Salary & Wages / Cr Staff ledger ---- */
+function payPost_(push, setCtx){
+  payL_('att').forEach(e=>{
+    if(e.status === 'cancelled') return; const emp = payEmp_(e.emp); if(!emp) return; const a = payR_(e.amount); if(!a) return;
+    setCtx({ type:'Attendance', no:e.no, note:emp.name + ' ' + payMLbl_(e.month), cc:e.cc || emp.cc || '' });
+    const g = e.gross !== undefined ? payR_(e.gross) : a;
+    push(e.date, PAY_SAL_LEDGER_, 'iexp', g, 0); push(e.date, emp.name, 'liab', 0, a);
+    push(e.date, PAY_L_.pf, 'liab', 0, payR_(e.pf)); push(e.date, PAY_L_.esic, 'liab', 0, payR_(e.esic)); push(e.date, PAY_L_.tds, 'liab', 0, payR_(e.tds));
+    push(e.date, PAY_L_.erPf, 'iexp', payR_(e.pfEr), 0); push(e.date, PAY_L_.pf, 'liab', 0, payR_(e.pfEr));
+    push(e.date, PAY_L_.erEsic, 'iexp', payR_(e.esicEr), 0); push(e.date, PAY_L_.esic, 'liab', 0, payR_(e.esicEr));
+  });
+  setCtx(null);
+}
+function payBalMap_(){          // per staff: earned, paid, balance (payable = Cr)
+  const m = {}; payL_('emp').forEach(e=>{ m[e.name.trim().toLowerCase()] = { emp:e, earned:0, paid:0, bal:0 }; });
+  finEntries_().forEach(x=>{ const r = m[String(x.name || '').trim().toLowerCase()]; if(!r || x.grp !== 'liab') return; if(x.type === 'Attendance') r.earned += x.cr - x.dr; else r.paid += x.dr - x.cr; });
+  Object.values(m).forEach(r=>{ r.earned = payR_(r.earned); r.paid = payR_(r.paid); r.bal = payR_(r.earned - r.paid); });
+  return m;
+}
+const payBalTxt_ = b=>b > 0.004 ? `<b style="color:#c62828;">Payable ${inr_(b)}</b>` : b < -0.004 ? `<b style="color:#2e7d32;">Advance given ${inr_(-b)}</b>` : '<span style="color:#2e7d32;">Settled ₹0</span>';
+/* ---- shell ---- */
+function payModal_(html){
+  let ov = document.getElementById('payOv');
+  if(!ov){ ov = document.createElement('div'); ov.id = 'payOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9400;display:flex;align-items:center;justify-content:center;padding:10px;'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div style="background:#fff;color:#1b2430;border-radius:12px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:14px;">${html}</div>`;
+}
+function payClose_(){ const ov = document.getElementById('payOv'); if(ov) ov.remove(); }
+const payIn_ = 'style="width:100%;padding:9px;border:1px solid #d7e3ee;border-radius:8px;box-sizing:border-box;"';
+const payF_ = (l, h)=>`<div style="margin-top:8px;"><label style="font-size:13px;font-weight:600;">${l}</label>${h}</div>`;
+function payView(main){
+  const T = [['emps', '👤 Staff Profiles'], ['att', '📝 Attendance Voucher'], ['reg', '📅 Attendance Register'], ['rep', '📊 Reports'], ['grp', '🗂️ Groups'], ['cc', '🎯 Cost Centres']];
+  const seg = T.map(t=>`<button class="btn-pill ${payTab_ === t[0] ? '' : 'ghost'}" onclick="payTab_='${t[0]}';payView_='';render()">${t[1]}</button>`).join('');
+  let body = '';
+  try{
+    body = payTab_ === 'emps' ? (payView_ ? payProfile_(payView_) : payEmps_()) : payTab_ === 'att' ? payAtts_() : payTab_ === 'reg' ? payReg_() : payTab_ === 'rep' ? payReps_() : payTab_ === 'grp' ? payGrps_() : payCcs_();
+  }catch(e){ body = '<div class="msg err">' + payEsc_(e.message) + '</div>'; }
+  main.innerHTML = `<div style="padding:12px;max-width:980px;margin:0 auto;"><h2 style="margin:0 0 8px;">👥 Payroll (Attendance)</h2><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${seg}</div>${body}</div>`;
+}
+/* ---- staff profiles ---- */
+function payEmps_(){
+  const bm = payBalMap_(), list = payL_('emp').sort((a, b)=>a.name.localeCompare(b.name));
+  let tot = 0; list.forEach(e=>{ tot += bm[e.name.trim().toLowerCase()].bal; });
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;"><button class="btn-pill" onclick="payEmpOpen_()">＋ New Staff Profile</button><span class="subtle">Total payable to staff: <b>${inr_(tot)}</b></span></div>` +
+    (list.length ? list.map(e=>{ const r = bm[e.name.trim().toLowerCase()];
+      return `<div class="cust-card" style="margin-top:6px;cursor:pointer;" onclick="payView_='${e.id}';render()"><div class="cust-head"><span class="name">${payEsc_(e.name)}${e.status === 'left' ? ' <small style="color:#888;">(left)</small>' : ''}</span><span>${payBalTxt_(r.bal)}</span></div>
+      <div style="font-size:13px;color:#5b6472;">${payEsc_(payName_('grp', e.grp) || 'No group')} · ${e.type === 'daily' ? 'Per day ' + inr_(e.perDay) : 'Monthly ' + inr_(e.monthly)}${e.cc ? ' · ' + payEsc_(payName_('cc', e.cc)) : ''}</div></div>`; }).join('') : '<div class="subtle">No staff yet. Tap “New Staff Profile”.</div>');
+}
+function payEmpOpen_(id){
+  const old = id ? payEmp_(id) : null;
+  payDraft_ = old ? JSON.parse(JSON.stringify(old)) : { t:'emp', id:uid(), name:'', mobile:'', grp:'', cc:'', joined:todayIso_(), type:'monthly', monthly:'', perDay:'', hourRate:'', paidLeaves:'', leaveCut:'', status:'active' };
+  payEmpForm_();
+}
+function payEmpForm_(msg){
+  const d = payDraft_, locked = d.name && (payL_('att').some(a=>a.emp === d.id) || finEntries_().some(x=>x.grp === 'liab' && String(x.name).trim().toLowerCase() === d.name.trim().toLowerCase()));
+  const sel = (t, k)=>`<select onchange="payDraft_.${k}=this.value" ${payIn_}><option value="">— none —</option>${payL_(t).map(g=>`<option value="${g.id}" ${d[k] === g.id ? 'selected' : ''}>${payEsc_(g.name)}</option>`).join('')}</select>`;
+  const num = (k, ph)=>`<input type="number" inputmode="decimal" min="0" value="${payEsc_(d[k])}" placeholder="${ph || ''}" oninput="payDraft_.${k}=this.value" ${payIn_}>`;
+  payModal_(`<h3 style="margin:0 0 6px;color:#0288D1;">👤 ${payL_('emp').some(x=>x.id === d.id) ? 'Edit' : 'New'} Staff Profile</h3>
+    ${payF_('Staff name', `<input value="${payEsc_(d.name)}" ${locked ? 'disabled' : ''} oninput="payDraft_.name=this.value" ${payIn_}>${locked ? '<div class="subtle" style="font-size:12px;">Name is locked because entries exist.</div>' : ''}`)}
+    ${payF_('Mobile', `<input value="${payEsc_(d.mobile)}" inputmode="tel" oninput="payDraft_.mobile=this.value" ${payIn_}>`)}
+    ${payF_('Group (Accountant, Supervisor …)', sel('grp', 'grp') + '<button class="btn-pill ghost" style="margin-top:4px;" onclick="payAddQuick_(\'grp\')">＋ New group</button>')}
+    ${payF_('Cost centre (optional)', sel('cc', 'cc') + '<button class="btn-pill ghost" style="margin-top:4px;" onclick="payAddQuick_(\'cc\')">＋ New cost centre</button>')}
+    ${payF_('Joining date', `<input type="date" value="${payEsc_(d.joined)}" oninput="payDraft_.joined=this.value" ${payIn_}>`)}
+    <div style="margin-top:12px;font-weight:700;">💰 Salary setup</div>
+    ${payF_('Salary type', `<select onchange="payDraft_.type=this.value;payEmpForm_()" ${payIn_}><option value="monthly" ${d.type !== 'daily' ? 'selected' : ''}>Monthly salary</option><option value="daily" ${d.type === 'daily' ? 'selected' : ''}>Per day (daily wage)</option></select>`)}
+    ${d.type === 'daily' ? payF_('Per day rate ₹', num('perDay')) : payF_('Monthly salary ₹', num('monthly')) + payF_('Per day rate ₹ (blank = monthly ÷ working days)', num('perDay', 'auto'))}
+    ${payF_('Overtime rate per hour ₹ (blank = per day ÷ 8)', num('hourRate', 'auto'))}
+    ${payF_('Paid leaves allowed per month (days)', num('paidLeaves', '0'))}
+    ${d.type === 'daily' ? '' : payF_('Cut per unpaid leave / absent day ₹ (blank = per day rate)', num('leaveCut', 'auto'))}
+    <div style="margin-top:12px;font-weight:700;">🏛️ PF / ESIC / TDS (automatic deduction)</div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:6px;"><input type="checkbox" style="width:auto;" ${d.pf ? 'checked' : ''} onchange="payDraft_.pf=this.checked;payEmpForm_()"> PF applicable</label>
+    ${d.pf ? payF_('Employee PF % (on earned salary)', num('pfRate', '12')) + `<label style="display:flex;gap:6px;align-items:center;margin-top:6px;"><input type="checkbox" style="width:auto;" ${d.pfCap !== false ? 'checked' : ''} onchange="payDraft_.pfCap=this.checked"> Limit PF wage to ₹15,000 per month</label>` : ''}
+    <label style="display:flex;gap:6px;align-items:center;margin-top:6px;"><input type="checkbox" style="width:auto;" ${d.esic ? 'checked' : ''} onchange="payDraft_.esic=this.checked;payEmpForm_()"> ESIC applicable (only when monthly gross ≤ ₹21,000)</label>
+    ${d.esic ? payF_('Employee ESIC %', num('esicRate', '0.75')) : ''}
+    ${d.pf || d.esic ? `<label style="display:flex;gap:6px;align-items:center;margin-top:6px;"><input type="checkbox" style="width:auto;" ${d.erOn !== false ? 'checked' : ''} onchange="payDraft_.erOn=this.checked"> Also book employer share (PF 12%, ESIC 3.25%) as expense</label>` : ''}
+    ${payF_('TDS on salary', `<select onchange="payDraft_.tdsMode=this.value;payEmpForm_()" ${payIn_}><option value="" ${!d.tdsMode ? 'selected' : ''}>No TDS</option><option value="auto" ${d.tdsMode === 'auto' ? 'selected' : ''}>Auto estimate (new regime slabs)</option><option value="pct" ${d.tdsMode === 'pct' ? 'selected' : ''}>Fixed % of gross</option><option value="fixed" ${d.tdsMode === 'fixed' ? 'selected' : ''}>Fixed ₹ per month</option></select>`)}
+    ${d.tdsMode === 'pct' || d.tdsMode === 'fixed' ? payF_(d.tdsMode === 'pct' ? 'TDS %' : 'TDS ₹ per month', num('tdsVal')) : ''}
+    ${payF_('Status', `<select onchange="payDraft_.status=this.value" ${payIn_}><option value="active" ${d.status !== 'left' ? 'selected' : ''}>Active</option><option value="left" ${d.status === 'left' ? 'selected' : ''}>Left</option></select>`)}
+    <div id="payMsg">${msg ? `<div class="msg err">${msg}</div>` : ''}</div>
+    <div style="display:flex;gap:8px;margin-top:12px;"><button class="btn-pill" onclick="payEmpSave_()">Save</button><button class="btn-pill ghost" onclick="payClose_()">Close</button></div>`);
+}
+function payAddQuick_(t){
+  const n = prompt(t === 'grp' ? 'New group name (e.g. Accountant, Supervisor)' : 'New cost centre name (e.g. Factory, Shop 1)'); if(!n || !n.trim()) return;
+  if(payL_(t).some(g=>g.name.trim().toLowerCase() === n.trim().toLowerCase())) return alert('Already exists.');
+  const g = { t, id:uid(), name:n.trim() }; acctPay.push(g); paySave_(); payDraft_[t] = g.id; payEmpForm_();
+}
+function payEmpSave_(){
+  const d = payDraft_, name = String(d.name || '').trim(), err = m=>payEmpForm_(m);
+  if(!name) return err('Please enter the staff name.');
+  const k = name.toLowerCase();
+  if(payL_('emp').some(x=>x.id !== d.id && x.name.trim().toLowerCase() === k)) return err('A staff with this name already exists.');
+  if(acctParties.some(p=>p.name.trim().toLowerCase() === k) || (acctLedgers[k] && acctLedgers[k] !== 'liab')) return err('This name is already used as another ledger/party. Use a different name (e.g. add city or ID).');
+  if(d.type === 'daily' ? !(Number(d.perDay) > 0) : !(Number(d.monthly) > 0)) return err(d.type === 'daily' ? 'Enter the per day rate.' : 'Enter the monthly salary.');
+  d.name = name;
+  const i = acctPay.findIndex(x=>x && x.t === 'emp' && x.id === d.id); if(i >= 0) acctPay[i] = d; else acctPay.push(d);
+  if(!paySave_()) return; payEnsureLedger_(d); payClose_(); payView_ = d.id; payTab_ = 'emps'; render();
+}
+function payEmpDel_(id){
+  const e = payEmp_(id); if(!e) return;
+  if(payL_('att').some(a=>a.emp === id)) return alert('This staff has attendance entries. Cancel/delete those first, or mark the staff as “Left”.');
+  if(!confirm('Delete profile of ' + e.name + '?')) return; acctPay = acctPay.filter(x=>x.id !== id); paySave_(); payView_ = ''; render();
+}
+function payProfile_(id){
+  const e = payEmp_(id); if(!e){ payView_ = ''; return payEmps_(); }
+  const r = payBalMap_()[e.name.trim().toLowerCase()] || { earned:0, paid:0, bal:0 };
+  const atts = payL_('att').filter(a=>a.emp === id).sort((a, b)=>a.month < b.month ? 1 : a.month > b.month ? -1 : 0);
+  const pays = finEntries_().filter(x=>x.grp === 'liab' && x.type !== 'Attendance' && String(x.name).trim().toLowerCase() === e.name.trim().toLowerCase()).sort((a, b)=>a.date < b.date ? 1 : -1);
+  return `<button class="btn-pill ghost" onclick="payView_='';render()">← All staff</button>
+  <div class="card" style="margin-top:8px;"><div style="font-size:18px;font-weight:700;">${payEsc_(e.name)}${e.status === 'left' ? ' <small>(left)</small>' : ''}</div>
+    <div class="subtle" style="font-size:13px;">${payEsc_(payName_('grp', e.grp) || 'No group')}${e.mobile ? ' · ' + payEsc_(e.mobile) : ''}${e.cc ? ' · Cost centre: ' + payEsc_(payName_('cc', e.cc)) : ''}</div>
+    <div style="font-size:13px;margin-top:4px;">${e.type === 'daily' ? 'Per day ' + inr_(e.perDay) : 'Monthly ' + inr_(e.monthly) + ' · per day ' + inr_(payCalc_(e, { month:todayIso_().slice(0, 7) }).perDay)} · OT/hour ${inr_(payCalc_(e, { month:todayIso_().slice(0, 7) }).hr)} · Paid leaves/month ${Number(e.paidLeaves) || 0}</div>
+    <div style="margin-top:8px;font-size:15px;">Total earned <b>${inr_(r.earned)}</b> · Paid <b>${inr_(r.paid)}</b> · ${payBalTxt_(r.bal)}</div>
+    <div class="action-row" style="margin-top:8px;"><button class="action-btn" onclick="payAttOpen_(null,'${e.id}')">＋ Attendance</button><button class="action-btn" onclick="payPayNow_('${e.id}')">💸 Pay now${r.bal > 0.004 ? ' ' + inr_(r.bal) : ''}</button><button class="action-btn" onclick="payEmpOpen_('${e.id}')">Edit</button><button class="action-btn del" onclick="payEmpDel_('${e.id}')">Delete</button></div></div>
+  <div style="font-weight:700;margin:10px 0 4px;">📝 Attendance &amp; salary</div>
+  ${atts.length ? atts.map(a=>payAttCard_(a, false)).join('') : '<div class="subtle">No attendance entry yet.</div>'}
+  <div style="font-weight:700;margin:10px 0 4px;">💸 Payments / other entries</div>
+  ${pays.length ? pays.map(x=>`<div class="cust-card" style="margin-top:4px;"><div class="cust-head"><span>${payEsc_(x.date)} · ${payEsc_(x.type)} ${payEsc_(x.no)}</span><b>${x.dr ? 'Paid ' + inr_(x.dr) : 'Received ' + inr_(x.cr)}</b></div></div>`).join('') : '<div class="subtle">No payment yet.</div>'}`;
+}
+function payPayNow_(id){
+  const e = payEmp_(id); if(!e) return; const r = payBalMap_()[e.name.trim().toLowerCase()];
+  payEnsureLedger_(e); vchOpen_('payment'); vchDraft_.party = e.name; vchDraft_.narration = 'Salary payment - ' + e.name; vchDraft_.amount = r && r.bal > 0 ? r.bal : ''; vchForm_();
+}
+/* ---- attendance voucher ---- */
+function payAttCard_(a, showName){
+  const e = payEmp_(a.emp), can = a.status === 'cancelled';
+  return `<div class="cust-card" style="margin-top:6px;${can ? 'opacity:.55;' : ''}"><div class="cust-head"><span class="name">${showName && e ? payEsc_(e.name) + ' · ' : ''}${payMLbl_(a.month)}</span><b>${inr_(a.amount)}</b></div>
+   <div style="font-size:13px;color:#5b6472;">${payEsc_(a.no)} · ${payEsc_(a.date)} · Present ${a.present || 0} · Leave ${a.leave || 0} · Absent ${a.absent || 0} · OT ${a.otHours || 0} h${a.cc ? ' · ' + payEsc_(payName_('cc', a.cc)) : ''}${can ? ' · CANCELLED' : ''}</div>
+   <div class="action-row">${can ? '' : `<button class="action-btn" onclick="payAttOpen_('${a.id}')">Edit</button><button class="action-btn del" onclick="payAttCancel_('${a.id}')">Cancel</button>`}${can && canCurrentUserDelete() ? `<button class="action-btn del" onclick="payAttDel_('${a.id}')">Delete</button>` : ''}</div></div>`;
+}
+function payAtts_(){
+  const list = payL_('att').sort((a, b)=>a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.no).localeCompare(String(a.no)));
+  return `<button class="btn-pill" onclick="payAttOpen_()">＋ New Attendance Voucher</button><div class="subtle" style="margin:6px 0;">Month end par present days, leave aur overtime hours bharo — salary apne aap ban kar staff ki profile mein “Payable” dikhegi.</div>` + (list.length ? list.map(a=>payAttCard_(a, true)).join('') : '<div class="subtle">No entries yet.</div>');
+}
+function payAttOpen_(id, empId){
+  if(!payL_('emp').length){ alert('First create a staff profile.'); payTab_ = 'emps'; render(); return; }
+  const old = id ? acctPay.find(x=>x.id === id) : null;
+  if(old) payDraft_ = JSON.parse(JSON.stringify(old)), payDraft_.absentManual = true;
+  else { const m = todayIso_().slice(0, 7); payDraft_ = { t:'att', id:uid(), no:'', date:todayIso_(), month:m, emp:empId || (payL_('emp').filter(x=>x.status !== 'left')[0] || payL_('emp')[0]).id, cc:'', workDays:payDaysIn_(m), present:'', leave:'', absent:'', otHours:'', bonus:'', deduction:'', narration:'', status:'active' }; payDraft_.no = payNo_(payDraft_.date); const e = payEmp_(payDraft_.emp); payDraft_.cc = (e && e.cc) || ''; }
+  payAttForm_();
+}
+function payAttForm_(msg){
+  const d = payDraft_, num = (k, l, ph)=>payF_(l, `<input type="number" inputmode="decimal" min="0" id="payA_${k}" value="${payEsc_(d[k])}" placeholder="${ph || '0'}" oninput="payA_('${k}',this.value)" ${payIn_}>`);
+  payModal_(`<h3 style="margin:0 0 6px;color:#0288D1;">📝 ${acctPay.some(x=>x.id === d.id) ? 'Edit' : 'New'} Attendance Voucher</h3>
+    ${payF_('Staff', `<select onchange="payAEmp_(this.value)" ${payIn_}>${payL_('emp').map(e=>`<option value="${e.id}" ${d.emp === e.id ? 'selected' : ''}>${payEsc_(e.name)}${e.status === 'left' ? ' (left)' : ''}</option>`).join('')}</select>`)}
+    <div style="display:flex;gap:8px;"><div style="flex:1;">${payF_('Salary month', `<input type="month" value="${payEsc_(d.month)}" onchange="payAMonth_(this.value)" ${payIn_}>`)}</div><div style="flex:1;">${payF_('Voucher date', `<input type="date" value="${payEsc_(d.date)}" oninput="payDraft_.date=this.value" ${payIn_}>`)}</div></div>
+    ${payF_('Voucher no.', `<input value="${payEsc_(d.no)}" oninput="payDraft_.no=this.value" ${payIn_}>`)}
+    ${num('workDays', 'Working days in month', '')}${num('present', 'Present days')}${num('leave', 'Leave days (taken)')}${num('absent', 'Absent days (no leave) — auto, can edit')}${num('otHours', 'Overtime hours')}${num('bonus', 'Bonus / allowance ₹')}${num('deduction', 'Other deduction ₹')}
+    ${payF_('Cost centre', `<select onchange="payDraft_.cc=this.value" ${payIn_}><option value="">— none —</option>${payL_('cc').map(g=>`<option value="${g.id}" ${d.cc === g.id ? 'selected' : ''}>${payEsc_(g.name)}</option>`).join('')}</select>`)}
+    ${payF_('Narration', `<input value="${payEsc_(d.narration)}" oninput="payDraft_.narration=this.value" ${payIn_}>`)}
+    <div id="payCalcBox" style="margin-top:10px;padding:10px;border-radius:8px;background:#f1f8e9;font-size:14px;"></div>
+    <div id="payMsg">${msg ? `<div class="msg err">${msg}</div>` : ''}</div>
+    <div style="display:flex;gap:8px;margin-top:12px;"><button class="btn-pill" onclick="payAttSave_()">Save</button><button class="btn-pill ghost" onclick="payClose_()">Close</button></div>`);
+  payRecalc_();
+}
+function payA_(k, v){
+  const d = payDraft_; d[k] = v;
+  if(k === 'absent') d.absentManual = true;
+  if(!d.absentManual && ['workDays', 'present', 'leave'].includes(k)){ const wd = Number(d.workDays) || payDaysIn_(d.month); d.absent = Math.max(0, wd - (Number(d.present) || 0) - (Number(d.leave) || 0)); const el = document.getElementById('payA_absent'); if(el) el.value = d.absent; }
+  payRecalc_();
+}
+function payAEmp_(id){ const e = payEmp_(id); payDraft_.emp = id; if(e && e.cc) payDraft_.cc = e.cc; payAttForm_(); }
+function payAMonth_(m){ payDraft_.month = m; payDraft_.workDays = payDaysIn_(m); if(!payDraft_.absentManual && payDraft_.present !== '') payA_('workDays', payDraft_.workDays); else payAttForm_(); }
+function payRecalc_(){
+  const d = payDraft_, e = payEmp_(d.emp), box = document.getElementById('payCalcBox'); if(!e || !box) return;
+  const c = payCalc_(e, d);
+  box.innerHTML = c.type === 'monthly'
+    ? `Monthly salary ${inr_(c.mon)}<br>Unpaid days ${c.unpaid} × ${inr_(Number(e.leaveCut) > 0 ? e.leaveCut : c.perDay)} = − ${inr_(c.cutAmt)}<br>Overtime ${Number(d.otHours) || 0} h × ${inr_(c.hr)} = + ${inr_(c.ot)}`
+    : `Paid days ${(Number(d.present) || 0) + c.paidLv} × ${inr_(c.perDay)} = ${inr_(c.base)}<br>Overtime ${Number(d.otHours) || 0} h × ${inr_(c.hr)} = + ${inr_(c.ot)}`;
+  box.innerHTML += `${c.bonus ? '<br>Bonus + ' + inr_(c.bonus) : ''}${c.ded ? '<br>Deduction − ' + inr_(c.ded) : ''}<div style="margin-top:4px;"><b>Gross: ${inr_(c.gross)}</b></div>${c.pf ? '<br>PF − ' + inr_(c.pf) : ''}${c.esic ? '<br>ESIC − ' + inr_(c.esic) : ''}${c.tds ? '<br>TDS − ' + inr_(c.tds) : ''}${c.pfEr || c.esicEr ? '<div class="subtle" style="font-size:12px;">Employer share: PF ' + inr_(c.pfEr) + ' · ESIC ' + inr_(c.esicEr) + '</div>' : ''}<div style="margin-top:4px;font-size:16px;"><b>Net salary payable: ${inr_(c.amount)}</b></div>`;
+}
+function payAttSave_(){
+  const d = payDraft_, e = payEmp_(d.emp), err = m=>{ const x = document.getElementById('payMsg'); if(x) x.innerHTML = `<div class="msg err">${m}</div>`; };
+  if(!e) return err('Choose the staff.'); if(!d.month) return err('Choose the salary month.'); if(!d.date) return err('Choose the date.'); if(!d.no) return err('Enter voucher no.');
+  if(acctPay.some(x=>x.t === 'att' && x.id !== d.id && x.no === d.no)) return err('This voucher no. is already used.');
+  if(acctPay.some(x=>x.t === 'att' && x.id !== d.id && x.emp === d.emp && x.month === d.month && x.status !== 'cancelled')) return err('Attendance of ' + e.name + ' for ' + payMLbl_(d.month) + ' is already entered. Edit that entry (or cancel it first).');
+  const wd = Number(d.workDays) || payDaysIn_(d.month), pr = Number(d.present) || 0, lv = Number(d.leave) || 0, ab = Number(d.absent) || 0;
+  if(pr + lv + ab > wd + 0.0001) return err('Present + leave + absent (' + (pr + lv + ab) + ') is more than working days (' + wd + ').');
+  if(pr < 0 || lv < 0 || ab < 0 || (Number(d.otHours) || 0) < 0) return err('Negative values are not allowed.');
+  const c = payCalc_(e, d); d.amount = c.amount; d.gross = c.gross; d.pf = c.pf; d.esic = c.esic; d.tds = c.tds; d.pfEr = c.pfEr; d.esicEr = c.esicEr; d.workDays = wd; delete d.absentManual; ['present', 'leave', 'absent', 'otHours', 'bonus', 'deduction'].forEach(k=>{ d[k] = Number(d[k]) || 0; });
+  const i = acctPay.findIndex(x=>x.id === d.id); if(i >= 0) acctPay[i] = d; else acctPay.push(d);
+  if(!paySave_()) return; payEnsureLedger_(e); payClose_(); render();
+}
+function payAttCancel_(id){ const a = acctPay.find(x=>x.id === id); if(!a || !confirm('Cancel ' + a.no + '? Salary of this month will be removed from staff balance.')) return; a.status = 'cancelled'; paySave_(); render(); }
+function payAttDel_(id){ const a = acctPay.find(x=>x.id === id); if(!a || a.status !== 'cancelled' || !canCurrentUserDelete() || !confirm('Delete cancelled ' + a.no + ' permanently?')) return; acctPay = acctPay.filter(x=>x.id !== id); paySave_(); render(); }
+/* ---- attendance register (month-wise) ---- */
+function payMonths_(){ const s = new Set(); payL_('att').filter(a=>a.status !== 'cancelled').forEach(a=>s.add(a.month)); return [...s].sort().reverse(); }
+function payReg_(){
+  const ms = payMonths_(); if(!payMonth_ || (payMonth_ !== 'all' && !ms.includes(payMonth_))) payMonth_ = ms[0] || 'all';
+  const sel = `<select onchange="payMonth_=this.value;render()" ${payIn_}><option value="all" ${payMonth_ === 'all' ? 'selected' : ''}>All months</option>${ms.map(m=>`<option value="${m}" ${payMonth_ === m ? 'selected' : ''}>${payMLbl_(m)}</option>`).join('')}</select>`;
+  const rows = payL_('att').filter(a=>a.status !== 'cancelled' && (payMonth_ === 'all' || a.month === payMonth_)).sort((a, b)=>a.month < b.month ? 1 : a.month > b.month ? -1 : (payName_('emp', a.emp) || '').localeCompare(payName_('emp', b.emp) || ''));
+  const T = { pr:0, lv:0, ab:0, ot:0, amt:0, g:0, pf:0, es:0, td:0 }; rows.forEach(a=>{ T.pr += a.present || 0; T.lv += a.leave || 0; T.ab += a.absent || 0; T.ot += a.otHours || 0; T.amt += Number(a.amount) || 0; T.g += a.gross !== undefined ? Number(a.gross) : Number(a.amount); T.pf += Number(a.pf) || 0; T.es += Number(a.esic) || 0; T.td += Number(a.tds) || 0; });
+  return `<div style="max-width:260px;">${sel}</div><div style="overflow:auto;margin-top:8px;"><table class="rep-table" style="width:100%;border-collapse:collapse;font-size:13px;"><tr style="text-align:left;background:#eef4fa;"><th>Month</th><th>Staff</th><th>Group</th><th class="r">Present</th><th class="r">Leave</th><th class="r">Absent</th><th class="r">OT h</th><th class="r">Gross</th><th class="r">PF</th><th class="r">ESIC</th><th class="r">TDS</th><th class="r">Net pay</th></tr>
+   ${rows.map(a=>{ const e = payEmp_(a.emp) || {}; return `<tr style="border-top:1px solid #e3eaf1;"><td>${payMLbl_(a.month)}</td><td>${payEsc_(e.name)}</td><td>${payEsc_(payName_('grp', e.grp))}</td><td class="r">${a.present || 0}</td><td class="r">${a.leave || 0}</td><td class="r">${a.absent || 0}</td><td class="r">${a.otHours || 0}</td><td class="r">${inr_(a.gross !== undefined ? a.gross : a.amount)}</td><td class="r">${inr_(a.pf)}</td><td class="r">${inr_(a.esic)}</td><td class="r">${inr_(a.tds)}</td><td class="r">${inr_(a.amount)}</td></tr>`; }).join('') || '<tr><td colspan="12" class="subtle">No entries.</td></tr>'}
+   <tr style="font-weight:700;border-top:2px solid #9bb;"><td colspan="3">Total</td><td class="r">${T.pr}</td><td class="r">${T.lv}</td><td class="r">${T.ab}</td><td class="r">${payR_(T.ot)}</td><td class="r">${inr_(T.g)}</td><td class="r">${inr_(T.pf)}</td><td class="r">${inr_(T.es)}</td><td class="r">${inr_(T.td)}</td><td class="r">${inr_(T.amt)}</td></tr></table></div>`;
+}
+/* ---- reports ---- */
+function payReps_(){
+  const R = [['months', 'Month-wise'], ['balance', 'Staff balance'], ['group', 'Group-wise'], ['ot', 'Overtime'], ['stat', 'PF / ESIC / TDS']];
+  const seg = R.map(r=>`<button class="btn-pill ${payRep_ === r[0] ? '' : 'ghost'}" onclick="payRep_='${r[0]}';render()">${r[1]}</button>`).join('');
+  const tbl = (h, rows, foot)=>`<div style="overflow:auto;margin-top:8px;"><table class="rep-table" style="width:100%;border-collapse:collapse;font-size:13px;"><tr style="text-align:left;background:#eef4fa;">${h.map((x, i)=>`<th class="${i ? 'r' : ''}">${x}</th>`).join('')}</tr>${rows.map(r=>`<tr style="border-top:1px solid #e3eaf1;">${r.map((x, i)=>`<td class="${i ? 'r' : ''}">${x}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${h.length}" class="subtle">No data.</td></tr>`}${foot ? `<tr style="font-weight:700;border-top:2px solid #9bb;">${foot.map((x, i)=>`<td class="${i ? 'r' : ''}">${x}</td>`).join('')}</tr>` : ''}</table></div>`;
+  const att = payL_('att').filter(a=>a.status !== 'cancelled'), bm = payBalMap_(); let out = '';
+  if(payRep_ === 'months'){
+    const m = {}; att.forEach(a=>{ const x = m[a.month] || (m[a.month] = { n:0, pr:0, lv:0, ab:0, ot:0, amt:0 }); x.n++; x.pr += a.present || 0; x.lv += a.leave || 0; x.ab += a.absent || 0; x.ot += a.otHours || 0; x.amt += Number(a.amount) || 0; });
+    const ks = Object.keys(m).sort().reverse(); let t = 0; ks.forEach(k=>t += m[k].amt);
+    out = tbl(['Month', 'Staff', 'Present', 'Leave', 'Absent', 'OT h', 'Salary'], ks.map(k=>[payMLbl_(k), m[k].n, m[k].pr, m[k].lv, m[k].ab, payR_(m[k].ot), inr_(m[k].amt)]), ['Total', '', '', '', '', '', inr_(t)]);
+  } else if(payRep_ === 'balance'){
+    const rs = Object.values(bm).sort((a, b)=>a.emp.name.localeCompare(b.emp.name)); const T = rs.reduce((s, r)=>[s[0] + r.earned, s[1] + r.paid, s[2] + r.bal], [0, 0, 0]);
+    out = tbl(['Staff', 'Group', 'Earned', 'Paid', 'Balance'], rs.map(r=>[payEsc_(r.emp.name), payEsc_(payName_('grp', r.emp.grp)), inr_(r.earned), inr_(r.paid), (r.bal >= 0 ? inr_(r.bal) + ' Cr' : inr_(-r.bal) + ' Dr')]), ['Total', '', inr_(T[0]), inr_(T[1]), inr_(T[2])]);
+  } else if(payRep_ === 'group'){
+    const g = {}; Object.values(bm).forEach(r=>{ const k = payName_('grp', r.emp.grp) || 'No group'; const x = g[k] || (g[k] = { n:0, earned:0, paid:0, bal:0 }); x.n++; x.earned += r.earned; x.paid += r.paid; x.bal += r.bal; });
+    const ks = Object.keys(g).sort(); const T = ks.reduce((s, k)=>[s[0] + g[k].earned, s[1] + g[k].paid, s[2] + g[k].bal], [0, 0, 0]);
+    out = tbl(['Group', 'Staff', 'Earned', 'Paid', 'Balance'], ks.map(k=>[payEsc_(k), g[k].n, inr_(g[k].earned), inr_(g[k].paid), inr_(g[k].bal)]), ['Total', '', inr_(T[0]), inr_(T[1]), inr_(T[2])]);
+  } else if(payRep_ === 'stat'){
+    const m = {}; att.forEach(a=>{ const x = m[a.month] || (m[a.month] = { pf:0, pfEr:0, es:0, esEr:0, td:0 }); x.pf += Number(a.pf) || 0; x.pfEr += Number(a.pfEr) || 0; x.es += Number(a.esic) || 0; x.esEr += Number(a.esicEr) || 0; x.td += Number(a.tds) || 0; });
+    const ks = Object.keys(m).sort().reverse(), T = ks.reduce((s, k)=>[s[0] + m[k].pf, s[1] + m[k].pfEr, s[2] + m[k].es, s[3] + m[k].esEr, s[4] + m[k].td], [0, 0, 0, 0, 0]);
+    out = tbl(['Month', 'PF (staff)', 'PF (employer)', 'ESIC (staff)', 'ESIC (employer)', 'TDS'], ks.map(k=>[payMLbl_(k), inr_(m[k].pf), inr_(m[k].pfEr), inr_(m[k].es), inr_(m[k].esEr), inr_(m[k].td)]), ['Total', inr_(T[0]), inr_(T[1]), inr_(T[2]), inr_(T[3]), inr_(T[4])]) +
+      `<div class="subtle" style="font-size:12px;margin-top:6px;">Amounts are held in ledgers “${PAY_L_.pf}”, “${PAY_L_.esic}” and “${PAY_L_.tds}”. When you deposit them, make a Payment voucher to that ledger and the balance clears.</div>`;
+  } else {
+    const rows = att.filter(a=>Number(a.otHours) > 0).sort((a, b)=>a.month < b.month ? 1 : -1); let th = 0, ta = 0;
+    const lines = rows.map(a=>{ const e = payEmp_(a.emp) || {}, c = payCalc_(e, a); th += a.otHours; ta += c.ot; return [payMLbl_(a.month), payEsc_(e.name), a.otHours, inr_(c.hr), inr_(c.ot)]; });
+    out = tbl(['Month', 'Staff', 'OT hours', 'Rate/h', 'OT amount'], lines, ['Total', '', payR_(th), '', inr_(ta)]);
+  }
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;">${seg}</div>${out}<div class="subtle" style="font-size:12px;margin-top:6px;">Earned = salary vouchers; Paid = payments made to the staff ledger; Balance Cr = payable.</div>`;
+}
+/* ---- groups ---- */
+function payGrps_(){
+  const gs = payL_('grp').sort((a, b)=>a.name.localeCompare(b.name));
+  return `<button class="btn-pill" onclick="payGrpAdd_()">＋ New Group</button><div class="subtle" style="margin:6px 0;">Example: Accountant, Supervisor, Helper, Driver.</div>` +
+    (gs.map(g=>{ const n = payL_('emp').filter(e=>e.grp === g.id).length; return `<div class="cust-card" style="margin-top:6px;"><div class="cust-head"><span class="name">${payEsc_(g.name)}</span><span class="subtle">${n} staff</span></div><div class="action-row"><button class="action-btn" onclick="payGrpRen_('${g.id}')">Rename</button><button class="action-btn del" onclick="payGrpDel_('${g.id}')">Delete</button></div></div>`; }).join('') || '<div class="subtle">No group yet.</div>');
+}
+function payGrpAdd_(){ const n = prompt('Group name'); if(!n || !n.trim()) return; if(payL_('grp').some(g=>g.name.toLowerCase() === n.trim().toLowerCase())) return alert('Already exists.'); acctPay.push({ t:'grp', id:uid(), name:n.trim() }); paySave_(); render(); }
+function payGrpRen_(id){ const g = acctPay.find(x=>x.id === id); const n = g && prompt('Group name', g.name); if(!n || !n.trim()) return; g.name = n.trim(); paySave_(); render(); }
+function payGrpDel_(id){ if(payL_('emp').some(e=>e.grp === id)) return alert('Some staff are in this group. Move them first.'); if(!confirm('Delete this group?')) return; acctPay = acctPay.filter(x=>x.id !== id); paySave_(); render(); }
+/* ---- cost centres ---- */
+function payCcRows_(){          // income / expense per cost centre from every posted entry that carries one
+  const m = {}; finEntries_().forEach(x=>{ if(!x.cc) return; const r = m[x.cc] || (m[x.cc] = { inc:0, exp:0, rows:[] });
+    if(['sales', 'dinc', 'iinc'].includes(x.grp)){ r.inc += x.cr - x.dr; r.rows.push(x); } else if(['purchase', 'dexp', 'iexp'].includes(x.grp)){ r.exp += x.dr - x.cr; r.rows.push(x); } });
+  return m;
+}
+function payCcs_(){
+  const cs = payL_('cc').sort((a, b)=>a.name.localeCompare(b.name)), m = payCcRows_();
+  if(payCcView_){ const c = payL_('cc').find(x=>x.id === payCcView_), r = m[payCcView_] || { inc:0, exp:0, rows:[] };
+    return `<button class="btn-pill ghost" onclick="payCcView_='';render()">← All cost centres</button><h3 style="margin:8px 0;">🎯 ${payEsc_(c ? c.name : '')}</h3><div>Income <b>${inr_(r.inc)}</b> · Expense <b>${inr_(r.exp)}</b> · Net <b>${inr_(r.inc - r.exp)}</b></div>
+    <div style="overflow:auto;margin-top:8px;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><tr style="text-align:left;background:#eef4fa;"><th>Date</th><th>Entry</th><th>Ledger</th><th style="text-align:right;">Dr</th><th style="text-align:right;">Cr</th></tr>${r.rows.sort((a, b)=>a.date < b.date ? 1 : -1).map(x=>`<tr style="border-top:1px solid #e3eaf1;"><td>${payEsc_(x.date)}</td><td>${payEsc_(x.type)} ${payEsc_(x.no)}</td><td>${payEsc_(x.name)}</td><td class="r" style="text-align:right;">${x.dr ? inr_(x.dr) : ''}</td><td class="r" style="text-align:right;">${x.cr ? inr_(x.cr) : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="subtle">No entries.</td></tr>'}</table></div>`; }
+  let ti = 0, te = 0; Object.values(m).forEach(r=>{ ti += r.inc; te += r.exp; });
+  return `<button class="btn-pill" onclick="payCcAdd_()">＋ New Cost Centre</button><div class="subtle" style="margin:6px 0;">Cost centre staff profile, attendance voucher, receipt/payment/journal voucher aur sale/purchase bill par laga sakte ho; yahan centre-wise income-expense dikhega.</div>` +
+    (cs.map(c=>{ const r = m[c.id] || { inc:0, exp:0 }; return `<div class="cust-card" style="margin-top:6px;"><div class="cust-head"><span class="name" style="cursor:pointer;" onclick="payCcView_='${c.id}';render()">${payEsc_(c.name)} ›</span><b>Net ${inr_(r.inc - r.exp)}</b></div><div style="font-size:13px;color:#5b6472;">Income ${inr_(r.inc)} · Expense ${inr_(r.exp)}</div><div class="action-row"><button class="action-btn" onclick="payCcView_='${c.id}';render()">View</button><button class="action-btn" onclick="payCcRen_('${c.id}')">Rename</button><button class="action-btn del" onclick="payCcDel_('${c.id}')">Delete</button></div></div>`; }).join('') || '<div class="subtle">No cost centre yet.</div>') +
+    (cs.length ? `<div style="margin-top:8px;">Total income <b>${inr_(ti)}</b> · expense <b>${inr_(te)}</b></div>` : '');
+}
+function payCcAdd_(){ const n = prompt('Cost centre name (e.g. Factory, Shop 1, Delhi branch)'); if(!n || !n.trim()) return; if(payL_('cc').some(g=>g.name.toLowerCase() === n.trim().toLowerCase())) return alert('Already exists.'); acctPay.push({ t:'cc', id:uid(), name:n.trim() }); paySave_(); render(); }
+function payCcRen_(id){ const g = acctPay.find(x=>x.id === id); const n = g && prompt('Cost centre name', g.name); if(!n || !n.trim()) return; g.name = n.trim(); paySave_(); render(); }
+function payCcDel_(id){
+  const used = payCcRows_()[id] || acctVouchers.some(v=>v.cc === id) || acctInvoices.some(v=>v.cc === id) || acctPay.some(x=>x.cc === id);
+  if(used) return alert('This cost centre is in use (staff / entries). It cannot be deleted.');
+  if(!confirm('Delete this cost centre?')) return; acctPay = acctPay.filter(x=>x.id !== id); paySave_(); render();
+}
+/* ---- cost centre selector inside vouchers and bills ---- */
+(function(){
+  if(typeof vchTail_ === 'function' && !window.__payVchWrapped){ window.__payVchWrapped = 1;
+    const o = vchTail_;
+    vchTail_ = function(d, tv){
+      const h = o(d, tv); if(!payL_('cc').length) return h;
+      const opts = `<option value="">— none —</option>` + payL_('cc').map(g=>`<option value="${g.id}" ${d.cc === g.id ? 'selected' : ''}>${payEsc_(g.name)}</option>`).join('');
+      const f = tv ? `<div class="tv-field"><label>Cost centre</label><select onchange="vchDraft_.cc=this.value">${opts}</select></div>` : payF_('Cost centre', `<select onchange="vchDraft_.cc=this.value" ${payIn_}>${opts}</select>`);
+      return h.replace('<div id="vchMsg"></div>', f + '<div id="vchMsg"></div>');
+    };
+  }
+})();
+try{ if(typeof DS_ITEMS_ !== 'undefined') DS_ITEMS_.push({ t:'Payroll (Attendance)', k:'payroll attendance salary staff employee cost centre overtime leave group tankhwah hazri वेतन उपस्थिति', need:'payroll', run:()=>{ if(dsNeed_('payroll')) goTab_('payroll'); } }); }catch(e){}
+function payCcFld_(tv, fld){          // cost centre select for sale / purchase bills
+  if(!payL_('cc').length || !acctDraft_) return '';
+  const opts = `<option value="">— none —</option>` + payL_('cc').map(g=>`<option value="${g.id}" ${acctDraft_.cc === g.id ? 'selected' : ''}>${payEsc_(g.name)}</option>`).join('');
+  const sel = `<select onchange="acctDraft_.cc=this.value" ${tv ? '' : payIn_}>${opts}</select>`;
+  return tv ? fld('Cost centre', sel) : `<label style="margin-top:8px;display:block;">Cost centre (optional)</label>${sel}`;
+}
+</script>
+<script>
+/* ==== REGISTER EDIT GATE: Enable Edit / Enable Delete / Enable Select (always OFF when a register or report is opened) ==== */
+let gateSt_ = { key:'', edit:false, del:false, sel:false, picked:{} };
+const GATE_FN_ = ['docCancel_', 'docDelete_', 'vchCancel_', 'vchDelete_', 'acctCancel_', 'acctDeleteInv_', 'prodCancel_', 'prodDelete_', 'payAttCancel_', 'payAttDel_'];
+function gateKey_(){ return [currentTab, typeof acctView !== 'undefined' ? acctView : '', typeof vchView !== 'undefined' ? vchView : '', typeof gwView !== 'undefined' ? gwView : '', typeof stockView !== 'undefined' ? stockView : '', typeof navCtx_ !== 'undefined' ? navCtx_ : '', typeof payTab_ !== 'undefined' ? payTab_ : ''].join('|'); }
+function gateApplies_(){
+  const t = currentTab;
+  if(t === 'acct') return ['sales', 'purchases', 'cnotes', 'dnotes'].includes(acctView);
+  if(t === 'vouchers') return vchView !== 'out';
+  if(t === 'acctHub') return gwView === 'daybook';
+  if(t === 'production' || t === 'docs') return true;
+  if(t === 'stock') return stockView === 'prod';
+  if(t === 'payroll') return payTab_ === 'att' || (payTab_ === 'emps' && !!payView_);
+  return false;
+}
+const gateIsEdit_ = b=>b.classList.contains('act-edit') || b.getAttribute('title') === 'Edit' || (b.classList.contains('action-btn') && b.textContent.trim() === 'Edit');
+const gateIsDel_ = b=>{ const t = b.getAttribute('title') || '', x = b.textContent.trim(); return /^(Cancel|Delete)/.test(t) || x === '✖' || (b.classList.contains('action-btn') && /^(Cancel|Delete)$/.test(x)); };
+function gateToggle_(k){ gateSt_[k] = !gateSt_[k]; if(k === 'sel' && !gateSt_.sel) gateSt_.picked = {}; render(); }
+function gatePick_(fn, id, on){ const k = fn + '|' + id; if(on) gateSt_.picked[k] = 1; else delete gateSt_.picked[k]; gateBarPaint_(); }
+function gatePickAll_(on){ document.querySelectorAll('#main .gate-chk').forEach(c=>{ c.checked = on; const k = c.dataset.fn + '|' + c.dataset.id; if(on) gateSt_.picked[k] = 1; else delete gateSt_.picked[k]; }); gateBarPaint_(); }
+function gateBulk_(){
+  const ks = Object.keys(gateSt_.picked); if(!ks.length) return;
+  if(!confirm('Apply to ' + ks.length + ' selected entries? Active ones will be cancelled and already-cancelled ones deleted permanently.')) return;
+  const oc = window.confirm; window.confirm = ()=>true;
+  try{ ks.forEach(k=>{ const p = k.split('|'); if(GATE_FN_.includes(p[0]) && typeof window[p[0]] === 'function') try{ window[p[0]](p[1]); }catch(e){} }); } finally{ window.confirm = oc; }
+  gateSt_.picked = {}; render();
+}
+function gateBarPaint_(){
+  const bar = document.getElementById('gateBar'); if(!bar) return; const n = Object.keys(gateSt_.picked).length, canDel = typeof canCurrentUserDelete === 'function' && canCurrentUserDelete();
+  const tg = (k, on, off)=>`<button class="btn-pill ${gateSt_[k] ? '' : 'ghost'}" style="padding:6px 12px;font-size:13px;" onclick="gateToggle_('${k}')">${gateSt_[k] ? on : off}</button>`;
+  bar.innerHTML = tg('edit', '✏️ Edit ON — tap to Disable', '✏️ Enable Edit') + (canDel ? tg('del', '🗑️ Delete ON — tap to Disable', '🗑️ Enable Delete') : '') + tg('sel', '☑ Select ON — tap to Disable', '☑ Enable Select') +
+    (gateSt_.sel ? `<label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;"><input type="checkbox" onchange="gatePickAll_(this.checked)" style="width:auto;"> Select all</label><span class="subtle" style="font-size:13px;">${n} selected</span>` : '') +
+    (gateSt_.sel && gateSt_.del && n ? `<button class="btn-pill" style="padding:6px 12px;font-size:13px;background:#c62828;" onclick="gateBulk_()">🗑️ Cancel / Delete selected (${n})</button>` : '') +
+    (gateSt_.sel && !gateSt_.del && n ? '<span class="subtle" style="font-size:12px;">Turn on “Enable Delete” to act on selected.</span>' : '');
+}
+function gatePaint_(){
+  const key = gateKey_(); if(key !== gateSt_.key){ gateSt_ = { key, edit:false, del:false, sel:false, picked:{} }; }      // a fresh page always starts disabled
+  const main = document.getElementById('main'); if(!main || !gateApplies_()) return;
+  const old = document.getElementById('gateBar'); if(old) old.remove();
+  let found = 0;
+  main.querySelectorAll('button').forEach(b=>{
+    const e = gateIsEdit_(b), d = !e && gateIsDel_(b); if(!e && !d) return; found++;
+    b.style.display = (e ? gateSt_.edit : gateSt_.del) ? '' : 'none';
+    if(d && gateSt_.sel){
+      const m = /([A-Za-z_]+)\('([^']+)'\)/.exec(b.getAttribute('onclick') || ''); const row = b.closest('tr, .cust-card');
+      if(m && GATE_FN_.includes(m[1]) && row && !row.querySelector('.gate-chk')){
+        const c = document.createElement('input'); c.type = 'checkbox'; c.className = 'gate-chk'; c.dataset.fn = m[1]; c.dataset.id = m[2]; c.style.cssText = 'width:18px;height:18px;margin:0 6px 0 0;'; c.checked = !!gateSt_.picked[m[1] + '|' + m[2]];
+        c.onchange = ()=>gatePick_(m[1], m[2], c.checked); c.onclick = ev=>ev.stopPropagation();
+        const host = row.tagName === 'TR' ? row.querySelector('td') : row; if(host) host.insertBefore(c, host.firstChild);
+      }
+    }
+  });
+  if(!found && !(currentTab === 'acctHub')) return;
+  const bar = document.createElement('div'); bar.id = 'gateBar'; bar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 10px;position:sticky;top:0;z-index:6;background:#fff;border-bottom:1px solid #e3eaf1;';
+  main.insertBefore(bar, main.firstChild); gateBarPaint_();
+}
+(function(){
+  const o = render; render = function(){ const r = o.apply(this, arguments); try{ gatePaint_(); }catch(e){} return r; };
+  document.addEventListener('click', ev=>{       // Day Book: a row opens its entry for editing only when Enable Edit is on
+    if(currentTab !== 'acctHub' || gateSt_.edit) return; const tr = ev.target.closest && ev.target.closest('#main tr[onclick]'); if(!tr) return;
+    const oc = tr.getAttribute('onclick') || ''; if(/acctOpen_\(|vchOpen_\(/.test(oc)){ ev.stopPropagation(); ev.preventDefault(); const n = document.getElementById('gateBar'); if(n){ n.style.outline = '2px solid #f9a825'; setTimeout(()=>{ n.style.outline = ''; }, 900); } }
+  }, true);
+})();
+</script>
+<script>
+/* ==== DOCS: Estimate Invoice, Receipt Note, Delivery Challan, Material In / Out  +  RATIO ANALYSIS  +  TRACK ITEMS ANALYSIS ==== */
+const DOC_KINDS_ = { estimate:{ l:'Estimate Invoice', pre:'EST', ic:'📝', party:true, rate:true, gst:true, hint:'Quotation only. No accounting or stock effect. Convert it to a Sale Invoice when the customer agrees.' },
+  receipt_note:{ l:'Receipt Note', pre:'RN', ic:'📥', party:true, rate:true, gst:false, hint:'Goods received from a supplier before the bill comes. No accounting or stock effect until you enter the Purchase bill.' },
+  challan:{ l:'Delivery Challan', pre:'DC', ic:'🚚', party:true, rate:true, gst:false, hint:'Goods sent to a party with a challan. No accounting or stock effect until you make the Sale bill.' },
+  mat_in:{ l:'Material In', pre:'MIN', ic:'⬇️', party:false, rate:true, gst:false, stock:true, hint:'Stock comes IN without a purchase bill (e.g. returned goods, found stock, transfer in). Stock value goes up by qty × rate.' },
+  mat_out:{ l:'Material Out', pre:'MOUT', ic:'⬆️', party:false, rate:false, gst:false, stock:true, hint:'Stock goes OUT without a sale bill (e.g. sample, damage, own use, transfer out). It leaves at the average cost and reduces closing stock.' } };
+let docKind_ = 'estimate', docDraft_ = null;
+const docEsc_ = s=>escapeHtml(String(s == null ? '' : s));
+const docR_ = x=>Math.round((Number(x) || 0) * 100) / 100;
+function docSave_(){ try{ storageSet('acctDocs', JSON.stringify(acctDocs)); return true; }catch(e){ alert('Could not save.'); return false; } }
+function docNo_(kind, date){ const pre = DOC_KINDS_[kind].pre + '/' + fyOf_(date).label + '/'; let max = 0; acctDocs.forEach(d=>{ if(d.kind === kind && String(d.no || '').startsWith(pre)){ const n = parseInt(String(d.no).slice(pre.length), 10); if(n > max) max = n; } }); return pre + String(max + 1).padStart(4, '0'); }
+function docTot_(d){ let t = 0; (d.lines || []).forEach(l=>{ const a = (Number(l.qty) || 0) * (Number(l.rate) || 0); t += a + a * (Number(l.gst) || 0) / 100; }); return docR_(t); }
+function docApply_(mv, get, upto){      // Material In / Out change stock (and through it the closing stock in P&L / Balance Sheet)
+  acctDocs.filter(d=>d && d.status !== 'cancelled' && DOC_KINDS_[d.kind] && DOC_KINDS_[d.kind].stock && (!upto || d.date <= upto)).forEach(d=>{
+    (d.lines || []).forEach(l=>{ const q = Number(l.qty) || 0; if(!(q > 0)) return; const m = get(l.desc); if(!m) return;
+      if(d.kind === 'mat_in'){ m.inQ += q; m.inV += q * (Number(l.rate) || 0); } else m.outQ += q; });
+  });
+}
+function docView(main){
+  if(docKind_ === 'agent') return agentView_(main);
+  const T = Object.keys(DOC_KINDS_), k = DOC_KINDS_[docKind_];
+  const seg = T.map(x=>`<button class="btn-pill ${docKind_ === x ? '' : 'ghost'}" onclick="docKind_='${x}';render()">${DOC_KINDS_[x].ic} ${DOC_KINDS_[x].l}</button>`).join('') + `<button class="btn-pill ghost" onclick="docKind_='agent';render()">🤝 Agent Commission</button>`;
+  const list = acctDocs.filter(d=>d.kind === docKind_).sort((a, b)=>a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.no).localeCompare(String(a.no)));
+  main.innerHTML = `<div style="padding:12px;max-width:980px;margin:0 auto;"><h2 style="margin:0 0 8px;">📄 ${docEsc_(k.l)} Register</h2><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${seg}</div>
+    <div class="subtle" style="font-size:13px;margin-bottom:8px;">${docEsc_(k.hint)}</div><button class="btn-pill" onclick="docOpen_('${docKind_}')">＋ New ${docEsc_(k.l)}</button>` +
+    (list.map(d=>{ const can = d.status === 'cancelled';
+      return `<div class="cust-card" style="margin-top:6px;${can ? 'opacity:.55;' : ''}"><div class="cust-head"><span class="name">${docEsc_(d.no)}${d.partyName ? ' · ' + docEsc_(d.partyName) : ''}</span>${k.rate ? `<b>${inr_(docTot_(d))}</b>` : ''}</div>
+      <div style="font-size:13px;color:#5b6472;">${docEsc_(d.date)} · ${(d.lines || []).map(l=>docEsc_(l.desc) + ' × ' + (Number(l.qty) || 0)).join(', ')}${can ? ' · CANCELLED' : ''}</div>
+      <div class="action-row">${can ? '' : `<button class="action-btn" onclick="docOpen_('${d.kind}','${d.id}')">Edit</button>`}${!can && ['estimate', 'challan'].includes(d.kind) ? `<button class="action-btn" onclick="docConvert_('${d.id}')">➜ Make Sale Invoice</button>` : ''}${!can && d.kind === 'receipt_note' ? `<button class="action-btn" onclick="docConvert_('${d.id}')">➜ Make Purchase Bill</button>` : ''}${can ? '' : `<button class="action-btn" onclick="docShare_('${d.id}')">📲 Share</button><button class="action-btn del" onclick="docCancel_('${d.id}')">Cancel</button>`}${can && canCurrentUserDelete() ? `<button class="action-btn del" onclick="docDelete_('${d.id}')">Delete</button>` : ''}</div></div>`; }).join('') || '<div class="subtle" style="margin-top:8px;">Nothing here yet.</div>') + '</div>';
+}
+function docModal_(html){
+  let ov = document.getElementById('docOv');
+  if(!ov){ ov = document.createElement('div'); ov.id = 'docOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9400;display:flex;align-items:center;justify-content:center;padding:10px;'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div style="background:#fff;color:#1b2430;border-radius:12px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:14px;">${html}</div>`;
+}
+function docClose_(){ const o = document.getElementById('docOv'); if(o) o.remove(); }
+const docIn_ = 'style="width:100%;padding:8px;border:1px solid #d7e3ee;border-radius:8px;box-sizing:border-box;"';
+function docOpen_(kind, id){
+  const old = id ? acctDocs.find(x=>x.id === id) : null;
+  docDraft_ = old ? JSON.parse(JSON.stringify(old)) : { id:uid(), kind, no:'', date:todayIso_(), partyName:'', lines:[{ desc:'', qty:'', unit:'', rate:'', gst:'' }], note:'', status:'active', createdBy:(currentStaff && currentStaff.name) || '' };
+  if(!old) docDraft_.no = docNo_(kind, docDraft_.date);
+  docForm_();
+}
+function docForm_(msg){
+  const d = docDraft_, k = DOC_KINDS_[d.kind];
+  const lines = d.lines.map((l, i)=>`<div style="border:1px solid #e3eaf1;border-radius:8px;padding:8px;margin-top:6px;"><div style="display:flex;gap:6px;"><input list="docItems" placeholder="Item" value="${docEsc_(l.desc)}" onchange="docItem_(${i},this.value)" ${docIn_}><button class="btn-pill ghost" onclick="docDel_(${i})">✕</button></div>
+    <div style="display:flex;gap:6px;margin-top:6px;"><input type="number" inputmode="decimal" placeholder="Qty" value="${docEsc_(l.qty)}" oninput="docL_(${i},'qty',this.value)" ${docIn_}><input placeholder="Unit" value="${docEsc_(l.unit)}" oninput="docL_(${i},'unit',this.value)" ${docIn_}>${k.rate ? `<input type="number" inputmode="decimal" placeholder="Rate" value="${docEsc_(l.rate)}" oninput="docL_(${i},'rate',this.value)" ${docIn_}>` : ''}${k.gst ? `<input type="number" inputmode="decimal" placeholder="GST %" value="${docEsc_(l.gst)}" oninput="docL_(${i},'gst',this.value)" ${docIn_}>` : ''}</div></div>`).join('');
+  docModal_(`<h3 style="margin:0 0 4px;color:#0288D1;">${k.ic} ${acctDocs.some(x=>x.id === d.id) ? 'Edit' : 'New'} ${docEsc_(k.l)}</h3><div class="subtle" style="font-size:12px;">${docEsc_(k.hint)}</div>
+    <datalist id="docItems">${stockItems.map(i=>`<option value="${docEsc_(i.name)}">`).join('')}</datalist><datalist id="docParties">${acctParties.map(p=>`<option value="${docEsc_(p.name)}">`).join('')}</datalist>
+    <div style="display:flex;gap:8px;margin-top:8px;"><div style="flex:1;"><label style="font-size:13px;font-weight:600;">No.</label><input value="${docEsc_(d.no)}" oninput="docDraft_.no=this.value" ${docIn_}></div><div style="flex:1;"><label style="font-size:13px;font-weight:600;">Date</label><input type="date" value="${docEsc_(d.date)}" oninput="docDraft_.date=this.value" ${docIn_}></div></div>
+    <label style="font-size:13px;font-weight:600;display:block;margin-top:8px;">${k.party ? 'Party' : 'Reason / reference (optional)'}</label><input ${k.party ? 'list="docParties"' : ''} value="${docEsc_(d.partyName)}" oninput="docDraft_.partyName=this.value" ${docIn_}>
+    <div style="font-weight:700;margin-top:10px;">Items</div>${lines}<button class="btn-pill ghost" style="margin-top:6px;" onclick="docAdd_()">＋ Add item</button>
+    <label style="font-size:13px;font-weight:600;display:block;margin-top:8px;">Note</label><input value="${docEsc_(d.note)}" oninput="docDraft_.note=this.value" ${docIn_}>
+    ${k.rate ? `<div id="docTot" style="margin-top:8px;font-size:15px;"><b>Total: ${inr_(docTot_(d))}</b></div>` : ''}
+    <div id="docMsg">${msg ? `<div class="msg err">${msg}</div>` : ''}</div>
+    <div style="display:flex;gap:8px;margin-top:12px;"><button class="btn-pill" onclick="docSaveDraft_()">Save</button><button class="btn-pill ghost" onclick="docClose_()">Close</button></div>`);
+}
+function docL_(i, k, v){ docDraft_.lines[i][k] = v; const t = document.getElementById('docTot'); if(t) t.innerHTML = '<b>Total: ' + inr_(docTot_(docDraft_)) + '</b>'; }
+function docItem_(i, v){
+  const l = docDraft_.lines[i]; l.desc = v; const it = stockItems.find(x=>x.name.trim().toLowerCase() === String(v).trim().toLowerCase());
+  if(it){ if(!l.unit) l.unit = it.unit || ''; if(!l.rate){ const s = (docDraft_.kind === 'mat_in' || docDraft_.kind === 'receipt_note') ? (it.purchaseRate || '') : (it.saleRate || ''); if(s) l.rate = s; } if(docDraft_.kind === 'estimate' && !l.gst && it.gst !== undefined) l.gst = it.gst; }
+  docForm_();
+}
+function docAdd_(){ docDraft_.lines.push({ desc:'', qty:'', unit:'', rate:'', gst:'' }); docForm_(); }
+function docDel_(i){ if(docDraft_.lines.length > 1) docDraft_.lines.splice(i, 1); else docDraft_.lines[0] = { desc:'', qty:'', unit:'', rate:'', gst:'' }; docForm_(); }
+function docSaveDraft_(){
+  const d = docDraft_, k = DOC_KINDS_[d.kind], err = m=>docForm_(m);
+  if(!d.no || !d.date) return err('Enter the number and date.');
+  if(acctDocs.some(x=>x.id !== d.id && x.kind === d.kind && x.no === d.no)) return err('This number is already used.');
+  if(k.party && !String(d.partyName || '').trim()) return err('Enter the party name.');
+  const ls = d.lines.filter(l=>String(l.desc || '').trim() || Number(l.qty));
+  if(!ls.length) return err('Add at least one item.'); if(ls.some(l=>!String(l.desc || '').trim() || !(Number(l.qty) > 0))) return err('Every line needs an item and a quantity above 0.');
+  if(k.stock && ls.some(l=>!stockItems.some(x=>x.name.trim().toLowerCase() === String(l.desc).trim().toLowerCase()))) return err('For Material In / Out choose items that exist in Stock.');
+  if(d.kind === 'mat_in' && ls.some(l=>!(Number(l.rate) > 0))) return err('Enter the rate of every item (stock value is qty × rate).');
+  if(d.kind === 'mat_out'){ const sm = {}; stockCalc_(d.date).forEach(r=>{ sm[r.name.trim().toLowerCase()] = r.close; }); const bad = ls.find(l=>Number(l.qty) > (sm[String(l.desc).trim().toLowerCase()] || 0) + 1e-9 && !acctDocs.some(x=>x.id === d.id)); if(bad && !confirm(bad.desc + ': quantity is more than stock on this date. Save anyway (stock will go negative)?')) return; }
+  d.lines = ls.map(l=>({ desc:String(l.desc).trim(), qty:Number(l.qty), unit:l.unit || '', rate:Number(l.rate) || 0, gst:Number(l.gst) || 0 }));
+  const i = acctDocs.findIndex(x=>x.id === d.id); if(i >= 0) acctDocs[i] = d; else acctDocs.push(d);
+  if(!docSave_()) return; docClose_(); docKind_ = d.kind; if(currentTab !== 'docs'){ currentTab = 'docs'; } render();
+}
+function docCancel_(id){ const d = acctDocs.find(x=>x.id === id); if(!d || !confirm('Cancel ' + d.no + '?')) return; d.status = 'cancelled'; docSave_(); render(); }
+function docDelete_(id){ const d = acctDocs.find(x=>x.id === id); if(!d || d.status !== 'cancelled' || !canCurrentUserDelete() || !confirm('Delete cancelled ' + d.no + ' permanently?')) return; acctDocs = acctDocs.filter(x=>x.id !== id); docSave_(); render(); }
+function docConvert_(id){
+  const d = acctDocs.find(x=>x.id === id); if(!d) return; const kind = d.kind === 'receipt_note' ? 'purchase' : 'sale';
+  if(!firm_().ok){ alert('First set your GST details in Alter Company.'); return; }
+  const lines = (d.lines || []).map(l=>{ const it = stockItems.find(x=>x.name.trim().toLowerCase() === String(l.desc).trim().toLowerCase()) || {}; return { desc:l.desc, hsn:it.hsn || '', qty:l.qty, unit:l.unit || unitDefault_(), rate:l.rate || '', disc:'', gst:l.gst !== undefined && l.gst !== '' && Number(l.gst) ? l.gst : (firm_().type === 'regular' || kind === 'purchase' ? 18 : 0) }; });
+  const p = acctParties.find(x=>x.name.trim().toLowerCase() === String(d.partyName).trim().toLowerCase());
+  currentTab = 'acct'; acctView = kind === 'purchase' ? 'purchases' : 'sales'; navCtx_ = '';
+  acctOpen_(kind, null, { partyName:d.partyName, partyGstin:(p && p.gstin) || '', partyState:(p && p.state) || '', lines, note:'Ref: ' + DOC_KINDS_[d.kind].l + ' ' + d.no });
+  render();
+}
+function docShare_(id){
+  const d = acctDocs.find(x=>x.id === id); if(!d) return; const k = DOC_KINDS_[d.kind];
+  const txt = `${k.l} ${d.no}\nDate: ${dmy_(d.date)}${d.partyName ? '\nParty: ' + d.partyName : ''}\n` + (d.lines || []).map((l, i)=>`${i + 1}. ${l.desc} - ${l.qty} ${l.unit || ''}${k.rate && l.rate ? ' @ ' + inr_(l.rate) : ''}`).join('\n') + (k.rate ? `\nTotal: ${inr_(docTot_(d))}` : '') + (d.note ? '\n' + d.note : '') + '\n\n' + (firm_().name || '');
+  if(navigator.share) navigator.share({ text:txt }).catch(()=>{}); else window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
+}
+/* ---------------- RATIO ANALYSIS ---------------- */
+function ratioHtml_(from, to){
+  const R = finCompute_(from, to), pl = R.pl, bs = R.bs, sum = a=>a.reduce((s, x)=>s + (x.amt !== undefined ? x.amt : x.bal), 0);
+  const days = Math.max(1, Math.round((new Date(to) - new Date(from)) / 86400000) + 1);
+  const sales = pl.sales, debtors = sum(bs.debtors), creditors = sum(bs.creditors);
+  const ca = r2_(bs.stockClose + debtors + bs.cash + bs.bank + bs.otherAssets + bs.gstCredit), cl = r2_(creditors + bs.gstPayable);
+  const cogs = r2_(pl.stockOpen + pl.purchase + sum(pl.dexp) - pl.stockClose), avgStock = (pl.stockOpen + pl.stockClose) / 2;
+  const owner = r2_(bs.capitalAcc - bs.drawings + bs.profitCum), exp = sum(pl.iexp);
+  const pct = (a, b)=>b > 0 ? (a / b * 100) : null, rt = (a, b)=>b > 0 ? a / b : null;
+  const fmt = (v, u)=>v === null ? '—' : (u === '%' ? v.toFixed(2) + ' %' : u === 'd' ? Math.round(v) + ' days' : u === '₹' ? inr_(v) : v.toFixed(2));
+  const row = (name, val, u, how, tip)=>`<tr><td><b>${name}</b><div class="subtle" style="font-size:12px;">${how}</div></td><td class="r" style="white-space:nowrap;"><b>${fmt(val, u)}</b></td><td style="font-size:12px;">${tip || ''}</td></tr>`;
+  const cr = rt(ca, cl), qr = rt(ca - bs.stockClose, cl);
+  const sec = t=>`<tr><td colspan="3" style="background:#eef4fa;font-weight:800;">${t}</td></tr>`;
+  return `<table class="acct-tbl"><thead><tr><th>Ratio</th><th class="r">Value</th><th>Meaning</th></tr></thead><tbody>
+    ${sec('💧 Liquidity')}${row('Current Ratio', cr, '', 'Current assets ÷ current liabilities', cr === null ? 'No current liabilities' : cr >= 1.5 ? '✅ Comfortable' : cr >= 1 ? '⚠️ Tight' : '❌ Short of cash to pay dues')}
+    ${row('Quick Ratio', qr, '', '(Current assets − stock) ÷ current liabilities', qr === null ? '' : qr >= 1 ? '✅ Can pay dues without selling stock' : '⚠️ Depends on selling stock')}
+    ${row('Working Capital', ca - cl, '₹', 'Current assets − current liabilities', ca - cl >= 0 ? '✅ Positive' : '❌ Negative')}
+    ${sec('📈 Profitability')}${row('Gross Profit %', pct(pl.gp, sales), '%', 'Gross profit ÷ sales', '')}${row('Net Profit %', pct(pl.net, sales), '%', 'Net profit ÷ sales', pl.net < 0 ? '❌ Loss in this period' : '')}
+    ${row('Expense %', pct(exp, sales), '%', 'Indirect expenses ÷ sales', '')}${row('Return on Capital', pct(pl.net, owner), '%', 'Net profit ÷ owner funds (capital + profit − drawings)', '')}
+    ${sec('🔄 Efficiency')}${row('Stock Turnover', rt(cogs, avgStock), '', 'Cost of goods sold ÷ average stock (times)', 'Higher = stock sells faster')}${row('Stock Holding Period', avgStock > 0 && cogs > 0 ? avgStock / cogs * days : null, 'd', 'Average stock ÷ cost of goods × days', '')}
+    ${row('Debtor Days', sales > 0 ? debtors / sales * days : null, 'd', 'Closing debtors ÷ sales × days', 'Days customers take to pay')}${row('Creditor Days', pl.purchase > 0 ? creditors / pl.purchase * days : null, 'd', 'Closing creditors ÷ purchases × days', 'Days you take to pay suppliers')}
+    ${sec('🏦 Leverage')}${row('Debt ÷ Equity', rt(bs.loans, owner), '', 'Loans & other liabilities ÷ owner funds', '')}
+    </tbody></table><div class="subtle" style="font-size:12px;margin-top:6px;">Period ${dmy_(from)} to ${dmy_(to)} (${days} days). Loans and other liabilities (including staff dues) are treated as long-term, so they are not in current liabilities. Ratios are a guide, not advice.</div>`;
+}
+/* ---------------- TRACK ITEMS ANALYSIS ---------------- */
+let trkItem_ = '', trkFrom_ = '', trkTo_ = '';
+function trackView_(main){
+  const names = new Set(stockItems.map(i=>i.name)); acctInvoices.forEach(i=>(i.lines || []).forEach(l=>{ if(l.desc) names.add(String(l.desc).trim()); }));
+  const key = String(trkItem_ || '').trim().toLowerCase(); let body = '<div class="subtle" style="margin-top:8px;">Choose an item to see every purchase and sale with date and rate.</div>';
+  if(key){
+    const P = [], S = [], X = [];
+    acctInvoices.forEach(inv=>{ if(!inv || inv.status === 'cancelled' || (trkFrom_ && inv.date < trkFrom_) || (trkTo_ && inv.date > trkTo_)) return;
+      (inv.lines || []).forEach(l=>{ if(String(l.desc || '').trim().toLowerCase() !== key) return; const q = Number(l.qty) || 0, r = (Number(l.rate) || 0) * (1 - (Number(l.disc) || 0) / 100), x = { date:inv.date, no:inv.no, party:inv.partyName || '', qty:q, unit:l.unit || '', rate:r, amt:q * r, kind:inv.kind };
+        if(inv.kind === 'purchase') P.push(x); else if(inv.kind === 'sale') S.push(x); else X.push(x); }); });
+    const by = (a, b)=>a.date < b.date ? -1 : a.date > b.date ? 1 : 0; P.sort(by); S.sort(by); X.sort(by);
+    const st = a=>{ if(!a.length) return null; const q = a.reduce((s, x)=>s + x.qty, 0), v = a.reduce((s, x)=>s + x.amt, 0), rs = a.map(x=>x.rate); return { q, v, avg:q ? v / q : 0, min:Math.min(...rs), max:Math.max(...rs), last:a[a.length - 1] }; };
+    const ps = st(P), ss = st(S);
+    const card = (t, s, c)=>`<div style="flex:1;min-width:200px;border:2px solid ${c};border-radius:10px;padding:8px;"><b>${t}</b>${s ? `<div style="font-size:13px;margin-top:4px;">Qty ${+s.q.toFixed(3)} · Value ${inr_(s.v)}<br>Average rate <b>${inr_(s.avg)}</b><br>Lowest ${inr_(s.min)} · Highest ${inr_(s.max)}<br>Last: ${inr_(s.last.rate)} on ${dmy_(s.last.date)}</div>` : '<div class="subtle">No entry</div>'}</div>`;
+    const tbl = (a, lab)=>`<div style="font-weight:700;margin:12px 0 4px;">${lab} (${a.length})</div><div style="overflow:auto;"><table class="acct-tbl"><thead><tr><th>Date</th><th>Bill no.</th><th>${lab.includes('Purchase') ? 'Supplier' : 'Customer'}</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${a.map((x, i)=>{ const prev = i ? a[i - 1].rate : null, arrow = prev === null || Math.abs(prev - x.rate) < 0.005 ? '' : (x.rate > prev ? ' <span style="color:#c62828;">▲</span>' : ' <span style="color:#2e7d32;">▼</span>'); return `<tr><td>${dmy_(x.date)}</td><td>${docEsc_(x.no)}</td><td>${docEsc_(x.party)}</td><td class="r">${+x.qty.toFixed(3)} ${docEsc_(x.unit)}</td><td class="r">${inr_(x.rate)}${arrow}</td><td class="r">${inr_(x.amt)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="subtle">None</td></tr>'}</tbody></table></div>`;
+    body = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">${card('🛒 Purchase', ps, '#1e88e5')}${card('🧾 Sale', ss, '#43a047')}</div>${ps && ss ? `<div style="margin-top:8px;">Average margin per unit: <b>${inr_(ss.avg - ps.avg)}</b> (${ps.avg > 0 ? ((ss.avg - ps.avg) / ps.avg * 100).toFixed(1) : '0'}% on purchase rate)</div>` : ''}${tbl(P, '🛒 Purchases')}${tbl(S, '🧾 Sales')}${X.length ? `<div class="subtle" style="margin-top:8px;">Credit / debit notes for this item (${X.length}) are not counted above.</div>` : ''}`;
+  }
+  main.innerHTML = `<div style="padding:12px;max-width:980px;margin:0 auto;"><h2 style="margin:0 0 8px;">🔎 Track Items Analysis</h2><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"><button class="btn-pill ghost" onclick="stockView='summary';render()">📦 Stock Summary</button><button class="btn-pill ghost" onclick="stockView='movement';render()">🔄 Stock Movement</button></div>
+    <datalist id="trkItems">${[...names].sort().map(n=>`<option value="${docEsc_(n)}">`).join('')}</datalist>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;"><div style="flex:2;min-width:180px;"><label style="font-size:13px;font-weight:600;">Item</label><input list="trkItems" value="${docEsc_(trkItem_)}" onchange="trkItem_=this.value;render()" placeholder="Type or choose item" ${docIn_}></div><div><label style="font-size:13px;font-weight:600;">From</label><input type="date" value="${trkFrom_}" onchange="trkFrom_=this.value;render()" ${docIn_}></div><div><label style="font-size:13px;font-weight:600;">To</label><input type="date" value="${trkTo_}" onchange="trkTo_=this.value;render()" ${docIn_}></div></div>${body}</div>`;
+}
+(function(){
+  const rf = window.renderFin;
+  window.renderFin = function(main){
+    if(finView === 'ratio'){
+      if(!finFrom) finFrom = fyStart_(); if(!finTo) finTo = todayIso_();
+      const seg = (k, l)=>`<button class="btn-pill ${finView === k ? '' : 'ghost'}" onclick="finView='${k}';render()">${l}</button>`;
+      main.innerHTML = `<div class="card"><h2 style="margin:0 0 8px;">📊 Financial Reports</h2><div style="display:flex;gap:8px;flex-wrap:wrap;">${seg('pl', 'Profit & Loss')}${seg('bs', 'Balance Sheet')}${seg('tb', 'Trial Balance')}${seg('ratio', 'Ratio Analysis')}${seg('open', 'Opening Balances')}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0;"><label>From <input type="date" value="${finFrom}" onchange="finFrom=this.value;render()"></label><label>To <input type="date" value="${finTo}" onchange="finTo=this.value;render()"></label></div><div style="overflow-x:auto;">${ratioHtml_(finFrom, finTo)}</div></div>`;
+      return;
+    }
+    rf.apply(this, arguments);
+    try{ const b = [...main.querySelectorAll('button')].find(x=>x.textContent.trim() === 'Trial Balance'); if(b && !main.querySelector('[data-ratio]')){ const n = document.createElement('button'); n.className = 'btn-pill ghost'; n.dataset.ratio = '1'; n.textContent = 'Ratio Analysis'; n.onclick = ()=>{ finView = 'ratio'; render(); }; b.after(n); } }catch(e){}
+  };
+  const rs = window.renderStock;
+  window.renderStock = function(main){ if(stockView === 'track'){ trackView_(main); return; } rs.apply(this, arguments); };
+})();
+try{ if(typeof DS_ITEMS_ !== 'undefined'){
+  DS_ITEMS_.push({ t:'Ratio Analysis', k:'ratio analysis current ratio quick ratio profit margin debtor days', need:'acctHub', run:()=>gwGo_('ratio') });
+  DS_ITEMS_.push({ t:'Track Items Analysis', k:'track item analysis purchase rate sale rate history', need:'acctHub', run:()=>gwGo_('trackitem') });
+  DS_ITEMS_.push({ t:'Estimate / Delivery Challan / Receipt Note / Material In-Out', k:'estimate quotation delivery challan receipt note material in out', need:'vouchers', run:()=>{ if(dsNeed_('vouchers')){ docKind_ = 'estimate'; goTab_('docs'); } } });
+} }catch(e){}
+</script>
+<script>
+/* ==== AGENT / SALESMAN COMMISSION: set on the customer ledger, auto commission on sales, TDS (194H) after the yearly limit ==== */
+const AG_ = { limit:20000, rate:2, noPan:20, exp:'Commission Paid', tds:'TDS Payable - Commission' };    // Sec 194H: limit per agent per financial year; rate 2% (20% without PAN) - confirm with your CA
+const agLc_ = s=>String(s || '').trim().toLowerCase();
+const agPartyOf_ = name=>acctParties.find(p=>agLc_(p.name) === agLc_(name)) || null;
+function agLive_(inv){
+  const p = agPartyOf_(inv.partyName); if(!p || !String(p.agent || '').trim() || !(Number(p.agentPct) > 0)) return null;
+  if(p.agentFrom && inv.date < p.agentFrom) return null; return { name:String(p.agent).trim(), pct:Number(p.agentPct) };
+}
+function agOf_(inv){ if(inv.agentSet && inv.agentParty === inv.partyName) return inv.agentName ? { name:inv.agentName, pct:Number(inv.agentPct) || 0 } : null; return agLive_(inv); }
+function agPanOf_(name){ const p = acctParties.find(x=>agLc_(x.agent) === agLc_(name) && String(x.agentPan || '').trim()); return p ? String(p.agentPan).trim() : ''; }
+function agEnsure_(name){ let ch = false; [[AG_.exp, 'iexp'], [AG_.tds, 'liab'], [name, 'liab']].forEach(x=>{ const k = agLc_(x[0]); if(k && !acctLedgers[k] && !agPartyOf_(x[0])){ acctLedgers[k] = x[1]; ch = true; } }); if(ch){ try{ storageSet('acctLedgers', JSON.stringify(acctLedgers)); }catch(e){} } }
+function agRows_(){       // one row per sale / credit note that earns commission, with the running yearly total and the TDS it triggers
+  const rows = [], cum = {};
+  acctInvoices.filter(i=>i && i.status !== 'cancelled' && (i.kind === 'sale' || i.kind === 'credit_note')).sort((a, b)=>a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.no) < String(b.no) ? -1 : 1).forEach(inv=>{
+    const a = agOf_(inv); if(!a || !(a.pct > 0)) return; const sign = inv.kind === 'credit_note' ? -1 : 1, base = sign * (Number(inv.taxable) || 0), comm = r2_(base * a.pct / 100); if(!comm) return;
+    const key = agLc_(a.name) + '|' + fyOf_(inv.date).label, before = cum[key] || 0, after = r2_(before + comm); cum[key] = after;
+    const taxed = v=>v > AG_.limit ? v : 0, rate = agPanOf_(a.name) ? AG_.rate : AG_.noPan, tds = r2_((taxed(after) - taxed(before)) * rate / 100);
+    rows.push({ inv, agent:a.name, pct:a.pct, base, comm, cumAfter:after, tds, rate, fy:fyOf_(inv.date).label });
+  });
+  return rows;
+}
+function agentPost_(push, setCtx){
+  agRows_().forEach(r=>{
+    setCtx({ type:'Commission', no:r.inv.no, note:r.agent + ' on ' + (r.inv.partyName || ''), cc:r.inv.cc || '' }); const d = r.inv.date;
+    const sp = (name, grp, v)=>{ if(v >= 0) push(d, name, grp, v, 0); else push(d, name, grp, 0, -v); };
+    sp(AG_.exp, 'iexp', r.comm); sp(r.agent, 'liab', -(r.comm - r.tds)); sp(AG_.tds, 'liab', -r.tds);
+  });
+  setCtx(null);
+}
+(function(){ const o = acctSave_; acctSave_ = function(){        // freeze the agent and % on each bill when it is saved
+  try{ acctInvoices.forEach(i=>{ if(!i || (i.kind !== 'sale' && i.kind !== 'credit_note')) return; if(i.agentSet && i.agentParty === i.partyName) return; const a = agLive_(i); i.agentSet = true; i.agentParty = i.partyName; i.agentName = a ? a.name : ''; i.agentPct = a ? a.pct : 0; if(a) agEnsure_(a.name); }); }catch(e){}
+  return o.apply(this, arguments); }; })();
+/* ---- customer ledger form: agent block ---- */
+function agBlockHtml_(d){
+  if(d.under !== 'Sundry Debtors') return '';
+  const f = (l, h)=>`<div class="tv-field"><label>${l}</label>${h}</div>`;
+  return `<h4 style="margin:12px 0 6px;">🤝 Agent / Salesman commission</h4>` + f('Agent / Salesman name', `<input value="${h_(d.agent || '')}" oninput="lgDraft_.agent=this.value" placeholder="leave empty if none">`) +
+    f('Commission % (on bill value before GST)', `<input type="number" step="any" min="0" style="width:110px;" value="${h_(d.agentPct || '')}" oninput="lgDraft_.agentPct=this.value">`) +
+    f('Applies to bills from', `<input type="date" value="${h_(d.agentFrom || todayIso_())}" oninput="lgDraft_.agentFrom=this.value">`) +
+    f('Agent PAN (for TDS)', `<input maxlength="10" style="text-transform:uppercase;width:150px;" value="${h_(d.agentPan || '')}" oninput="lgDraft_.agentPan=this.value.toUpperCase()">`) +
+    `<div class="subtle" style="font-size:12px;">Every sale to this customer adds commission to the agent's ledger (payable). Once the agent's commission in a financial year crosses ₹${AG_.limit.toLocaleString('en-IN')}, TDS ${AG_.rate}% (${AG_.noPan}% if no PAN) is cut automatically. Credit notes reduce the commission.</div>`;
+}
+/* ---- report ---- */
+let agSel_ = '';
+function agentView_(main){
+  const rows = agRows_(), by = {};
+  const bal = {}; finEntries_().forEach(x=>{ if(x.grp !== 'liab') return; const k = agLc_(x.name); const b = bal[k] || (bal[k] = { cr:0, paid:0 }); if(x.type === 'Commission') b.cr += x.cr - x.dr; else b.paid += x.dr - x.cr; });
+  rows.forEach(r=>{ const k = agLc_(r.agent), a = by[k] || (by[k] = { name:r.agent, base:0, comm:0, tds:0 }); a.base += r.base; a.comm += r.comm; a.tds += r.tds; });
+  const list = Object.values(by).sort((a, b)=>a.name.localeCompare(b.name)), esc = escapeHtml;
+  let detail = '';
+  if(agSel_ && by[agLc_(agSel_)]){ const rs = rows.filter(r=>agLc_(r.agent) === agLc_(agSel_)).sort((a, b)=>a.inv.date < b.inv.date ? 1 : -1);
+    detail = `<div style="font-weight:700;margin:12px 0 4px;">Bills of ${esc(agSel_)}</div><div style="overflow:auto;"><table class="acct-tbl"><thead><tr><th>Date</th><th>Bill</th><th>Customer</th><th class="r">Bill value</th><th class="r">%</th><th class="r">Commission</th><th class="r">Year total</th><th class="r">TDS</th></tr></thead><tbody>${rs.map(r=>`<tr><td>${dmy_(r.inv.date)}</td><td>${esc(r.inv.no)}${r.inv.kind === 'credit_note' ? ' (CN)' : ''}</td><td>${esc(r.inv.partyName || '')}</td><td class="r">${inr_(r.base)}</td><td class="r">${r.pct}</td><td class="r">${inr_(r.comm)}</td><td class="r">${inr_(r.cumAfter)}</td><td class="r">${r.tds ? inr_(r.tds) : ''}</td></tr>`).join('')}</tbody></table></div>`; }
+  main.innerHTML = `<div style="padding:12px;max-width:980px;margin:0 auto;"><h2 style="margin:0 0 8px;">🤝 Agent Commission</h2><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${Object.keys(DOC_KINDS_).map(x=>`<button class="btn-pill ghost" onclick="docKind_='${x}';render()">${DOC_KINDS_[x].ic} ${DOC_KINDS_[x].l}</button>`).join('')}<button class="btn-pill" onclick="docKind_='agent';render()">🤝 Agent Commission</button></div>
+    <div class="subtle" style="font-size:13px;margin-bottom:8px;">Set the agent on a customer: Create / Alter → customer ledger → “Agent / Salesman commission”. TDS (Sec 194H): ₹${AG_.limit.toLocaleString('en-IN')} per agent per financial year, ${AG_.rate}% with PAN, ${AG_.noPan}% without.</div>
+    <div style="overflow:auto;"><table class="acct-tbl"><thead><tr><th>Agent</th><th class="r">Sales</th><th class="r">Commission</th><th class="r">TDS cut</th><th class="r">Paid</th><th class="r">Payable</th><th></th></tr></thead><tbody>${list.map(a=>{ const b = bal[agLc_(a.name)] || { cr:0, paid:0 }, pay = r2_(b.cr - b.paid); return `<tr><td><b style="cursor:pointer;" onclick="agSel_='${a.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}';render()">${esc(a.name)}</b></td><td class="r">${inr_(a.base)}</td><td class="r">${inr_(a.comm)}</td><td class="r">${inr_(a.tds)}</td><td class="r">${inr_(b.paid)}</td><td class="r"><b>${inr_(pay)}</b></td><td><button class="action-btn" onclick="agPay_('${a.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')">Pay</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="subtle">No agent commission yet.</td></tr>'}</tbody></table></div>${detail}
+    <div class="subtle" style="font-size:12px;margin-top:8px;">TDS is held in ledger “${AG_.tds}”. Deposit it with a Payment voucher to that ledger. Agent's payable is the ledger “agent name”.</div></div>`;
+}
+function agPay_(name){ agEnsure_(name); const b = finEntries_().filter(x=>x.grp === 'liab' && agLc_(x.name) === agLc_(name)).reduce((s, x)=>s + x.cr - x.dr, 0); vchOpen_('payment'); vchDraft_.party = name; vchDraft_.narration = 'Commission payment - ' + name; vchDraft_.amount = b > 0 ? r2_(b) : ''; vchForm_(); }
 </script>
 </body>
 </html>
